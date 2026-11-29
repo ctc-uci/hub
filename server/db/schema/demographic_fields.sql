@@ -14,10 +14,11 @@ CREATE TYPE field_type as ENUM (
 );
 
 CREATE TABLE demographic_fields (
-    id SERIAL PRIMARY KEY,
+    id INT GENERATED ALWAYS AS IDENTITY ( INCREMENT 1 START 1 ) PRIMARY KEY,
     key TEXT UNIQUE NOT NULL,
     label TEXT NOT NULL,
     type field_type NOT NULL,
     is_required BOOLEAN NOT NULL DEFAULT FALSE,
-    sort_order INT NOT NULL
+    sort_order INT NOT NULL,
+    CONSTRAINT uq_id_type UNIQUE (id, type)
 );

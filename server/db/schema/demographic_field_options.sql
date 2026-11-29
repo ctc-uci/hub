@@ -4,7 +4,7 @@
 --sort_order, not null
 
 CREATE TABLE demographic_field_options (
-    id SERIAL PRIMARY KEY,
+    id INT GENERATED ALWAYS AS IDENTITY ( INCREMENT 1 START 1 ) PRIMARY KEY,
     field_id INT NOT NULL REFERENCES demographic_fields(id) ON DELETE RESTRICT,
     label TEXT NOT NULL,
     sort_order INT NOT NULL,
