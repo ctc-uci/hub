@@ -30,7 +30,7 @@ CREATE TABLE patron_demographic_answers(
         (option_id IS NULL AND value_text IS NOT NULL)
         OR 
         (option_id IS NOT NULL AND value_text IS NULL)
-    ),
+    )
 );
 
 CREATE UNIQUE INDEX uq_one_answer_per_field
