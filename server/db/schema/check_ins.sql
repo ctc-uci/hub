@@ -1,9 +1,7 @@
-DROP TABLE IF EXISTS check_ins CASCADE;
-DROP TYPE IF EXISTS check_ins_status;
 CREATE TYPE check_ins_status AS ENUM ('checked_in', 'waitlisted');
 
 CREATE TABLE check_ins (
-    id SERIAL PRIMARY KEY,
+    id GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     patron_id INTEGER NOT NULL,
     service_id INTEGER NOT NULL,
     unit_id INTEGER,
@@ -35,5 +33,5 @@ CREATE TABLE check_ins (
     CONSTRAINT fk_ticket_given_by FOREIGN KEY (ticket_given_by) REFERENCES users(id)
 );
 
-CREATE INDEX IF NOT EXISTS idx_checks_ins_patron_id ON check_ins (patron_id);
-CREATE INDEX IF NOT EXISTS idx_checks_ins_service_id ON check_ins (service_id);
+CREATE INDEX IF NOT EXISTS idx_check_ins_patron_id ON check_ins (patron_id);
+CREATE INDEX IF NOT EXISTS idx_check_ins_service_id ON check_ins (service_id);
