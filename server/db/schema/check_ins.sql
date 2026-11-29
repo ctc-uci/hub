@@ -21,12 +21,11 @@ CREATE TABLE check_ins (
     ),
     CONSTRAINT ck_ticket_given_at_and_by CHECK (
         (ticket_given_at IS NOT NULL AND ticket_given_by IS NOT NULL)
-    ),
-    CONSTRAINT ck_unit_and_time_slot_id CHECK (
-        unit_id IS NULL and time_slot_id IS NULL
+        OR
+        (ticket_given_at IS NULL AND ticket_given_by IS NULL)
     ),
     CONSTRAINT ck_waitlisted_unassigned CHECK (
-        (check_ins_status != "waitlisted")
+        (status <> 'waitlisted')
         OR
         (unit_id IS NULL AND time_slot_id IS NULL)
     ),
@@ -37,7 +36,7 @@ CREATE TABLE check_ins (
     CONSTRAINT fk_time_slot_id FOREIGN KEY (time_slot_id, service_id) REFERENCES time_slots(id, service_id),
     CONSTRAINT fk_checked_in_by FOREIGN KEY (checked_in_by) REFERENCES users(id),
     CONSTRAINT fk_ticket_given_by FOREIGN KEY (ticket_given_by) REFERENCES users(id),
-    CONSTRAINT uq_slot_unit UNIQUE (time_slot_id, unit_id),
+    CONSTRAINT uq_slot_unit UNIQUE (time_slot_id, unit_id)
 );
 
 CREATE INDEX IF NOT EXISTS idx_check_ins_patron_id ON check_ins (patron_id);
