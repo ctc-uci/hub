@@ -20,7 +20,7 @@ CREATE TABLE IF NOT EXISTS public.patrons (
   last_name VARCHAR(255) NOT NULL,
   current_phase public.patron_phases NOT NULL,
   notice TEXT,
-  first_visit_date DATE,
+  first_visit_date DATE NOT NULL,
   created_by INT NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
