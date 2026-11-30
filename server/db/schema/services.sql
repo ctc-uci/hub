@@ -8,14 +8,14 @@ CREATE TABLE services (
     waitlist_limit INTEGER,
     CONSTRAINT slot_minutes_check
         CHECK (
-            (check_in_mode = 'slotted' AND slot_minutes IS NOT NULL)
+            (check_in_mode = 'slotted' AND slot_minutes IS NOT NULL AND slot_minutes > 0)
             OR
             (check_in_mode = 'ticket_queue' AND slot_minutes IS NULL)
         ),
 
     CONSTRAINT waitlist_limit_check
         CHECK (
-            (check_in_mode = 'slotted' AND waitlist_limit IS NOT NULL)
+            (check_in_mode = 'slotted' AND waitlist_limit IS NOT NULL AND waitlist_limit >= 0)
             OR
             (check_in_mode = 'ticket_queue' AND waitlist_limit IS NULL)
         )
