@@ -19,3 +19,7 @@ CREATE TABLE IF NOT EXISTS public.phase_history (
 )
 
 TABLESPACE pg_default;
+
+-- Supports per-patron history lookups (ordered by time) and FK checks on patrons.
+CREATE INDEX IF NOT EXISTS phase_history_patron_id_changed_at_idx
+  ON public.phase_history (patron_id, changed_at);
