@@ -1,7 +1,7 @@
 CREATE TYPE check_in_mode_type AS ENUM ('slotted', 'ticket_queue');
 
 CREATE TABLE services (
-    id SERIAL PRIMARY KEY,
+    id INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     name TEXT NOT NULL UNIQUE,
     check_in_mode check_in_mode_type NOT NULL,
     slot_minutes INTEGER,
