@@ -4,6 +4,67 @@ import { Router } from "express";
 
 export const checkInRouter = Router();
 
+// PUT /check-ins/:id/assign  assign a unit and time slot (also moves a waitlisted patron in)
+checkInRouter.put("/:id/assign", async (req, res) => {
+  try {
+
+    const { id } = req.params;
+    const { unitId, timeSlotId } = req.body ?? {};
+
+    if (!/^\d+$/.test(id)) return res.status(400).send("Invalid check-in id");
+    if (!/^\d+$/.test(String(unitId ?? "")) || !/^\d+$/.test(String(timeSlotId ?? ""))) return res.status(400).send("unitId and timeSlotId are required");
+
+
+    const checkIn = await db.oneOrNone(
+      "SELECT patron_id, service_id FROM check_ins WHERE id = $1",
+      [id]
+    );
+
+    if (!checkIn) return res.status(404).send("Check-in not found");
+
+
+
+    const open = await db.oneOrNone(
+      `SELECT 1
+         FROM service_units su
+         JOIN time_slots ts ON ts.service_id = su.service_id
+        WHERE su.id = $1 AND ts.id = $2 AND su.service_id = $3
+          AND su.is_active AND ts.is_enabled
+          AND ts.slot_date = (now() AT TIME ZONE 'America/Los_Angeles')::date
+          AND ts.end_time > (now() AT TIME ZONE 'America/Los_Angeles')::time`,
+      [unitId, timeSlotId, checkIn.service_id]
+    );
+
+    if (!open) return res.status(400).send("Unit or time slot is not available");
+
+
+
+    const doubleBooked = await db.oneOrNone(
+      "SELECT 1 FROM check_ins WHERE patron_id = $1 AND time_slot_id = $2 AND id <> $3",
+      [checkIn.patron_id, timeSlotId, id]
+    );
+    
+    if (doubleBooked) return res.status(409).send("Patron is already booked in that time slot");
+
+
+
+    const updated = await db.one(
+      `UPDATE check_ins
+          SET unit_id = $2, time_slot_id = $3, status = 'checked_in'
+        WHERE id = $1
+        RETURNING *`,
+      [id, unitId, timeSlotId]
+    );
+
+    res.status(200).json(keysToCamel(updated));
+
+  } catch (err) {
+    if ((err as { constraint?: string }).constraint === "uq_slot_unit")
+      return res.status(409).send("That unit is already booked for that time slot");
+    res.status(500).send((err as Error).message);
+  }
+});
+
 // PUT /check-ins/:id/start  set started_at
 checkInRouter.put("/:id/start", async (req, res) => {
   try {
