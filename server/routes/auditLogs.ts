@@ -1,0 +1,50 @@
+import { keysToCamel } from "@/common/utils";
+import express from "express";
+import { db } from "@/db/db-pgp";
+
+const auditLogRouter = express.Router();
+auditLogRouter.use(express.json());
+
+auditLogRouter.get("/", async (req, res) => {
+    try {
+        const { userId, patronId, entity, from, to } = req.query;
+        const sql = 
+            `SELECT * FROM audit_logs
+             WHERE ($1 IS NULL OR user_id = $1)
+             AND ($2 IS NULL OR patron_id = $2)
+             AND ($3 IS NULL OR entity = $3)
+             AND ($4 IS NULL OR created_at >= $4)
+             AND ($5 IS NULL OR created_at <= $5)
+             ORDER BY created_at DESC`;
+
+        const values = [
+            userId ?? null,
+            patronId ?? null,
+            entity ?? null,
+            from ?? null,
+            to ?? null,
+        ];
+
+        const data = await db.query(sql, values);
+        res.status(200).json(keysToCamel(data));
+    } catch (err) {
+        console.error(err);
+        res.status(500).send("Failed to fetch audit logs");
+    }
+});
+
+auditLogRouter.get("/patron/:patronId", async (req, res) => {
+    try {
+        const sql = `SELECT * FROM audit_logs
+                     WHERE patron_id = $1
+                     ORDER BY created_at DESC`;
+        const values = [req.params.patronId];
+        const data = await db.query(sql, values);
+        res.status(200).json(keysToCamel(data));
+    } catch (err) {
+        console.error(err);
+        res.status(500).send("Failed to fetch audit logs");
+    }
+});
+
+export { auditLogRouter }
