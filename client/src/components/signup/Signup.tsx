@@ -22,6 +22,8 @@ import { Link, useNavigate } from "react-router-dom";
 import { z } from "zod";
 
 const signupSchema = z.object({
+  firstName: z.string().trim().min(1, "First name is required"),
+  lastName: z.string().trim().min(1, "Last name is required"),
   email: z.string().email("Invalid email address"),
   password: z.string().min(6, "Password must be at least 6 characters long"),
 });
@@ -45,6 +47,8 @@ export const Signup = () => {
   const handleSignup = async (data: SignupFormValues) => {
     try {
       const user = await signup({
+        firstName: data.firstName,
+        lastName: data.lastName,
         email: data.email,
         password: data.password,
       });
@@ -84,6 +88,46 @@ export const Signup = () => {
         style={{ width: "100%" }}
       >
         <Stack gap={2}>
+          <Field.Root
+            invalid={!!errors.firstName}
+            w={"100%"}
+          >
+            <Center w="100%">
+              <Input
+                placeholder="First name"
+                type="text"
+                size={"lg"}
+                w="100%"
+                {...register("firstName")}
+                name="firstName"
+                required
+                autoComplete="given-name"
+              />
+            </Center>
+            <Field.ErrorText>
+              {errors.firstName?.message?.toString()}
+            </Field.ErrorText>
+          </Field.Root>
+          <Field.Root
+            invalid={!!errors.lastName}
+            w={"100%"}
+          >
+            <Center w="100%">
+              <Input
+                placeholder="Last name"
+                type="text"
+                size={"lg"}
+                w="100%"
+                {...register("lastName")}
+                name="lastName"
+                required
+                autoComplete="family-name"
+              />
+            </Center>
+            <Field.ErrorText>
+              {errors.lastName?.message?.toString()}
+            </Field.ErrorText>
+          </Field.Root>
           <Field.Root
             invalid={!!errors.email}
             w={"100%"}

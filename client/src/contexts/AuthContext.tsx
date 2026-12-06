@@ -5,6 +5,7 @@ import { Spinner } from "@chakra-ui/react";
 import { AxiosInstance } from "axios";
 import {
   createUserWithEmailAndPassword,
+  deleteUser,
   getRedirectResult,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
@@ -20,7 +21,7 @@ import { useBackendContext } from "./hooks/useBackendContext";
 
 interface AuthContextProps {
   currentUser: User | null;
-  signup: ({ email, password }: EmailPassword) => Promise<UserCredential>;
+  signup: (details: SignupDetails) => Promise<UserCredential>;
   login: ({ email, password }: EmailPassword) => Promise<UserCredential>;
   logout: () => Promise<void>;
   resetPassword: ({ email }: Pick<EmailPassword, "email">) => Promise<void>;
@@ -37,13 +38,23 @@ interface EmailPassword {
   password: string;
 }
 
+interface SignupDetails extends EmailPassword {
+  firstName: string;
+  lastName: string;
+}
+
 export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const { backend } = useBackendContext();
 
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
 
-  const signup = async ({ email, password }: EmailPassword) => {
+  const signup = async ({
+    email,
+    password,
+    firstName,
+    lastName,
+  }: SignupDetails) => {
     if (currentUser) {
       signOut(auth);
     }
@@ -54,9 +65,11 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       password
     );
 
-    await backend.post("/users/create", {
-      email: email,
+    await backend.post("/users", {
+      email,
       firebaseUid: userCredential.user.uid,
+      firstName,
+      lastName,
     });
 
     return userCredential;
@@ -95,12 +108,15 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         const response = await backend.get(`/users/${result.user.uid}`);
         if (response.data.length === 0) {
           try {
-            await backend.post("/users/create", {
+            const nameParts = result.user.displayName?.trim().split(/\s+/) ?? [];
+            await backend.post("/users", {
               email: result.user.email,
               firebaseUid: result.user.uid,
+              firstName: nameParts[0] ?? "",
+              lastName: nameParts.slice(1).join(" "),
             });
           } catch (e) {
-            await backend.delete(`/users/${result.user.uid}`);
+            await deleteUser(result.user);
             toaster.create({
               title: "An error occurred",
               description: `Account was not created: ${e.message}`,

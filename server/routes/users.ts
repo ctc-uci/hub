@@ -1,4 +1,4 @@
-import { keysToCamel } from "@/common/utils";
+import { isNumeric, keysToCamel } from "@/common/utils";
 import { admin } from "@/config/firebase";
 import { db } from "@/db/db-pgp";
 import { verifyRole } from "@/middleware";
@@ -6,18 +6,20 @@ import { Router } from "express";
 
 export const usersRouter = Router();
 
+const userRoles = ["volunteer", "staff", "admin"] as const;
+
 // Get all users
-usersRouter.get("/", async (req, res) => {
+usersRouter.get("/", verifyRole("admin"), async (req, res) => {
   try {
     const users = await db.query(`SELECT * FROM users ORDER BY id ASC`);
 
     res.status(200).json(keysToCamel(users));
   } catch (err) {
-    res.status(400).send(err.message);
+    res.status(500).send(err.message);
   }
 });
 
-// Get a user by ID
+// Get a user by their Firebase UID
 usersRouter.get("/:firebaseUid", async (req, res) => {
   try {
     const { firebaseUid } = req.params;
@@ -28,35 +30,115 @@ usersRouter.get("/:firebaseUid", async (req, res) => {
 
     res.status(200).json(keysToCamel(user));
   } catch (err) {
-    res.status(400).send(err.message);
-  }
-});
-
-// Delete a user by ID, both in Firebase and NPO DB
-usersRouter.delete("/:firebaseUid", async (req, res) => {
-  try {
-    const { firebaseUid } = req.params;
-
-    await admin.auth().deleteUser(firebaseUid);
-    const user = await db.query("DELETE FROM users WHERE firebase_uid = $1", [
-      firebaseUid,
-    ]);
-
-    res.status(200).json(keysToCamel(user));
-  } catch (err) {
-    res.status(400).send(err.message);
+    res.status(500).send(err.message);
   }
 });
 
 // Create user
-usersRouter.post("/create", async (req, res) => {
+usersRouter.post("/", async (req, res) => {
   try {
-    const { email, firebaseUid } = req.body;
+    const { email, firebaseUid, firstName, lastName } = req.body;
 
-    const user = await db.query(
-      "INSERT INTO users (email, firebase_uid) VALUES ($1, $2) RETURNING *",
-      [email, firebaseUid]
+    if (
+      typeof email !== "string" ||
+      typeof firebaseUid !== "string" ||
+      typeof firstName !== "string" ||
+      typeof lastName !== "string"
+    ) {
+      return res
+        .status(400)
+        .send("email, firebaseUid, firstName, and lastName are required");
+    }
+
+    const user = await db.one(
+      "INSERT INTO users (email, firebase_uid, first_name, last_name) VALUES ($1, $2, $3, $4) RETURNING *",
+      [email, firebaseUid, firstName, lastName]
     );
+
+    res.status(201).json(keysToCamel(user));
+  } catch (err) {
+    if (err.code === "23505") {
+      return res
+        .status(409)
+        .send("A user with that email or Firebase UID already exists");
+    }
+
+    res.status(500).send(err.message);
+  }
+});
+
+// Update a user's name or email
+usersRouter.put("/:id", async (req, res) => {
+  try {
+    const { email, firstName, lastName } = req.body;
+    const { id } = req.params;
+
+    if (!isNumeric(id)) {
+      return res.status(400).send("User id must be a number");
+    }
+
+    if (
+      email === undefined &&
+      firstName === undefined &&
+      lastName === undefined
+    ) {
+      return res.status(400).send("Provide an email or name to update");
+    }
+
+    const user = await db.tx(async (transaction) => {
+      const updatedUser = await transaction.oneOrNone(
+        "UPDATE users SET email = COALESCE($1, email), first_name = COALESCE($2, first_name), last_name = COALESCE($3, last_name) WHERE id = $4 RETURNING *",
+        [email ?? null, firstName ?? null, lastName ?? null, id]
+      );
+
+      // Keep the Firebase login email in sync; if this throws, the db update rolls back
+      if (updatedUser && email !== undefined) {
+        await admin.auth().updateUser(updatedUser.firebase_uid, { email });
+      }
+
+      return updatedUser;
+    });
+
+    if (!user) {
+      return res.status(404).send("User not found");
+    }
+
+    res.status(200).json(keysToCamel(user));
+  } catch (err) {
+    if (err.code === "23505" || err.code === "auth/email-already-exists") {
+      return res.status(409).send("A user with that email already exists");
+    }
+
+    if (err.code === "auth/invalid-email") {
+      return res.status(400).send("Email is not valid");
+    }
+
+    res.status(500).send(err.message);
+  }
+});
+
+// Update a user's role
+usersRouter.put("/:id/role", verifyRole("admin"), async (req, res) => {
+  try {
+    const { role } = req.body;
+    const { id } = req.params;
+
+    if (!isNumeric(id)) {
+      return res.status(400).send("User id must be a number");
+    }
+
+    if (!userRoles.includes(role)) {
+      return res.status(400).send("Role must be volunteer, staff, or admin");
+    }
+
+    const user = await db.oneOrNone(
+      "UPDATE users SET role = $1 WHERE id = $2 RETURNING *",
+      [role, id]
+    );
+
+    if (!user) {
+      return res.status(404).send("User not found");
+    }
 
     res.status(200).json(keysToCamel(user));
   } catch (err) {
@@ -64,45 +146,40 @@ usersRouter.post("/create", async (req, res) => {
   }
 });
 
-// Update a user by ID
-usersRouter.put("/update", async (req, res) => {
+// Delete a user by ID, both in Firebase and NPO DB
+usersRouter.delete("/:id", verifyRole("admin"), async (req, res) => {
   try {
-    const { email, firebaseUid } = req.body;
+    const { id } = req.params;
 
-    const user = await db.query(
-      "UPDATE users SET email = $1 WHERE firebase_uid = $2 RETURNING *",
-      [email, firebaseUid]
+    if (!isNumeric(id)) {
+      return res.status(400).send("User id must be a number");
+    }
+
+    const existingUser = await db.oneOrNone(
+      "SELECT firebase_uid FROM users WHERE id = $1",
+      [id]
     );
 
-    res.status(200).json(keysToCamel(user));
-  } catch (err) {
-    res.status(400).send(err.message);
-  }
-});
+    if (!existingUser) {
+      return res.status(404).send("User not found");
+    }
 
-// Get all users (as admin)
-usersRouter.get("/admin/all", verifyRole("admin"), async (req, res) => {
-  try {
-    const users = await db.query(`SELECT * FROM users`);
+    try {
+      await admin.auth().deleteUser(existingUser.firebase_uid);
+    } catch (firebaseError) {
+      // The Firebase account is already gone, so still remove the leftover db row
+      if (firebaseError.code !== "auth/user-not-found") {
+        throw firebaseError;
+      }
+    }
 
-    res.status(200).json(keysToCamel(users));
-  } catch (err) {
-    res.status(400).send(err.message);
-  }
-});
-
-// Update a user's role
-usersRouter.put("/update/set-role", verifyRole("admin"), async (req, res) => {
-  try {
-    const { role, firebaseUid } = req.body;
-
-    const user = await db.query(
-      "UPDATE users SET role = $1 WHERE firebase_uid = $2 RETURNING *",
-      [role, firebaseUid]
+    const deletedUser = await db.one(
+      "DELETE FROM users WHERE id = $1 RETURNING *",
+      [id]
     );
 
-    res.status(200).json(keysToCamel(user));
+    res.status(200).json(keysToCamel(deletedUser));
   } catch (err) {
-    res.status(400).send(err.message);
+    res.status(500).send(err.message);
   }
 });

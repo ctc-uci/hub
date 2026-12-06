@@ -6,6 +6,8 @@ import { useBackendContext } from "@/contexts/hooks/useBackendContext";
 import { User } from "@/types/user";
 import { toaster } from "@/utils/toaster";
 
+type UserRole = User["role"];
+
 interface RoleSelectProps {
   user: User;
   disabled?: boolean;
@@ -20,19 +22,15 @@ export const RoleSelect = ({ user, disabled = true }: RoleSelectProps) => {
   const handleChangeRole = useCallback(
     async (e: ChangeEvent<HTMLSelectElement>) => {
       const previousRole = role;
-      const updatedRole = e.currentTarget.value;
+      const updatedRole = e.currentTarget.value as UserRole;
       setLoading(true);
 
       try {
-        await backend.put("/users/update/set-role", {
-          role: updatedRole,
-          firebaseUid: user.firebaseUid,
-        });
-
-        if (updatedRole !== "user" && updatedRole !== "admin") {
+        if (!["volunteer", "staff", "admin"].includes(updatedRole)) {
           throw Error("Role is not valid");
         }
 
+        await backend.put(`/users/${user.id}/role`, { role: updatedRole });
         setRole(updatedRole);
 
         toaster.create({
@@ -52,7 +50,7 @@ export const RoleSelect = ({ user, disabled = true }: RoleSelectProps) => {
         setLoading(false);
       }
     },
-    [backend, role, user.firebaseUid]
+    [backend, role, user.id]
   );
 
   return (
@@ -62,7 +60,8 @@ export const RoleSelect = ({ user, disabled = true }: RoleSelectProps) => {
         value={role}
         onChange={handleChangeRole}
       >
-        <option value="user">User</option>
+        <option value="volunteer">Volunteer</option>
+        <option value="staff">Staff</option>
         <option value="admin">Admin</option>
       </NativeSelect.Field>
       <NativeSelect.Indicator>
