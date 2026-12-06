@@ -1,8 +1,141 @@
 import { keysToCamel } from "@/common/utils";
 import { db } from "@/db/db-pgp";
 import { Router } from "express";
+// import { getActiveFlags, createAlerts } from "@/common/flags";
 
 export const checkInRouter = Router();
+
+const TODAY = "(now() AT TIME ZONE 'America/Los_Angeles')::date";
+const NOW = "(now() AT TIME ZONE 'America/Los_Angeles')::time";
+
+//temp helpers for testing -> !! not going in final pr
+const getActiveFlags = (patronId) =>
+  db.any(
+    `SELECT * FROM patron_flags
+      WHERE patron_id = $1 AND lifted_at IS NULL
+        AND start_date <= ${TODAY} AND (end_date IS NULL OR end_date >= ${TODAY})`,
+    [patronId]
+  );
+
+const createAlerts = (checkInId, flags) =>
+  Promise.all(
+    flags.map((f) =>
+      db.one("INSERT INTO alerts (check_in_id, flag_id) VALUES ($1, $2) RETURNING *", [checkInId, f.id])
+    )
+  );
+
+  
+
+// POST /check-ins  check a patron in to a service
+checkInRouter.post("/", async (req, res) => {
+  try {
+    const { patronId, serviceId, userId, unitId = null, timeSlotId = null } = req.body ?? {};
+    const isId = (v: unknown) => /^\d+$/.test(String(v ?? ""));
+
+    if (!isId(patronId) || !isId(serviceId) || !isId(userId)) return res.status(400).send("patronId, serviceId and userId are required");
+    if ((unitId !== null && !isId(unitId)) || (timeSlotId !== null && !isId(timeSlotId))) return res.status(400).send("Invalid unitId or timeSlotId");
+
+    const patron = await db.oneOrNone("SELECT 1 FROM patrons WHERE id = $1 AND deleted_at IS NULL", [patronId]);
+    if (!patron) return res.status(404).send("Patron not found");
+
+
+    
+    const flags = await getActiveFlags(patronId);
+    const bans = flags.filter((f) => f.type === "ban");
+
+    if (bans.length) {
+      await createAlerts(null, bans);
+      return res.status(403).send(`Patron is banned: ${bans.map((b) => b.reason).join("; ")}`);
+    }
+
+
+
+
+    const [status, body] = await db.tx(async (t) => {
+      //first query to lock in service so check ins run one at a time
+
+      const service = await t.oneOrNone(
+        "SELECT id, check_in_mode, waitlist_limit FROM services WHERE id = $1 FOR UPDATE",
+        [serviceId]
+      );
+      if (!service) return [404, "Service not found"];
+
+      let checkInStatus = "checked_in";
+      let slot = null;
+
+      if (service.check_in_mode === "slotted") {
+        
+
+        const waitlisted = await t.oneOrNone(
+          `SELECT 1 FROM check_ins
+            WHERE patron_id = $1 AND service_id = $2 AND status = 'waitlisted'
+              AND (checked_in_at AT TIME ZONE 'America/Los_Angeles')::date = ${TODAY}`,
+          [patronId, serviceId]
+        );
+        if (waitlisted) return [409, "Patron is already waitlisted for this service today"];
+
+        // next open slot / next open today
+        slot = await t.oneOrNone(
+          `SELECT su.id AS unit_id, ts.id AS time_slot_id
+             FROM time_slots ts
+             JOIN service_units su ON su.service_id = ts.service_id
+            WHERE ts.service_id = $1 AND ts.is_enabled AND su.is_active
+              AND ts.slot_date = ${TODAY} AND ts.end_time > ${NOW}
+              AND ($2::int IS NULL OR su.id = $2) AND ($3::int IS NULL OR ts.id = $3)
+              AND NOT EXISTS (SELECT 1 FROM check_ins c WHERE c.time_slot_id = ts.id AND c.unit_id = su.id)
+            ORDER BY ts.start_time, su.id
+            LIMIT 1`,
+          [serviceId, unitId, timeSlotId]
+        );
+
+
+        if (slot) {
+          const doubleBooked = await t.oneOrNone(
+            "SELECT 1 FROM check_ins WHERE patron_id = $1 AND time_slot_id = $2",
+            [patronId, slot.time_slot_id]
+          );
+          if (doubleBooked) return [409, "Patron is already booked in that time slot"];
+
+        } else if (unitId !== null || timeSlotId !== null) {
+          return [409, "Requested unit or time slot is not available"];
+
+        } else {
+         
+          const { full } = await t.one(
+            `SELECT count(*) >= COALESCE($2, 2147483647) AS full FROM check_ins
+              WHERE service_id = $1 AND status = 'waitlisted'
+                AND (checked_in_at AT TIME ZONE 'America/Los_Angeles')::date = ${TODAY}`,
+            [serviceId, service.waitlist_limit]
+          );
+          if (full) return [409, "Waitlist is full"];
+          checkInStatus = "waitlisted";
+        }
+      }
+
+      const checkIn = await t.one(
+        `INSERT INTO check_ins (patron_id, service_id, unit_id, time_slot_id, status, checked_in_at, checked_in_by)
+         VALUES ($1, $2, $3, $4, $5, now(), $6)
+         RETURNING *`,
+        [patronId, serviceId, slot?.unit_id ?? null, slot?.time_slot_id ?? null, checkInStatus, userId]
+      );
+
+      return [201, checkIn];
+    });
+
+    if (status !== 201) return res.status(status).send(body);
+
+    const checkIn = body;
+    const alerts = await createAlerts(checkIn.id, flags.filter((f) => f.type === "bolo"));
+    res.status(201).json(keysToCamel({ checkIn, alerts }));
+
+  } catch (err) {
+
+    if ((err as { constraint?: string }).constraint === "uq_slot_unit") return res.status(409).send("That unit is already booked for that time slot");
+    if ((err as { code?: string }).code === "23503") return res.status(400).send("userId does not match a user");
+
+    res.status(500).send((err as Error).message);
+  }
+});
 
 // PUT /check-ins/:id/assign  assign a unit and time slot (also moves a waitlisted patron in)
 checkInRouter.put("/:id/assign", async (req, res) => {
