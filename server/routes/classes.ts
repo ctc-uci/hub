@@ -1,6 +1,7 @@
 import { keysToCamel } from "@/common/utils";
 import express from "express";
 import { db } from "@/db/db-pgp";
+import { verifyRole } from "@/middleware";
 
 const classesRouter = express.Router();
 classesRouter.use(express.json());
@@ -31,7 +32,7 @@ classesRouter.get("/:id", async (req, res) => {
 });
 
 // Create a class
-classesRouter.post("/", async (req, res) => {
+classesRouter.post("/", verifyRole(["staff", "admin"]), async (req, res) => {
     const { name, description, is_active, created_by } = req.body;
     
     try {
@@ -54,7 +55,7 @@ classesRouter.post("/", async (req, res) => {
 });
 
 // Update a class by ID
-classesRouter.put("/:id", async (req, res) => {
+classesRouter.put("/:id", verifyRole(["staff", "admin"]), async (req, res) => {
     const id = req.params.id;
     const { name, description, is_active } = req.body || {};
 
@@ -76,7 +77,7 @@ classesRouter.put("/:id", async (req, res) => {
 });
 
 // Delete a class by ID
-classesRouter.delete("/:id", async (req, res) => {
+classesRouter.delete("/:id", verifyRole(["staff", "admin"]), async (req, res) => {
     const id = req.params.id;
     
     try {
@@ -116,7 +117,7 @@ classesRouter.get("/:id/sessions", async (req, res) => {
 });
 
 // Insert a session
-classesRouter.post("/:id/sessions", async (req, res) => {
+classesRouter.post("/:id/sessions", verifyRole(["staff", "admin"]), async (req, res) => {
     const class_id = req.params.id;
     const { session_at } = req.body;
 
@@ -137,7 +138,7 @@ classesRouter.post("/:id/sessions", async (req, res) => {
 });
 
 // Remove a session by ID
-classesRouter.delete("/:id/sessions/:sessionId", async (req, res) => {
+classesRouter.delete("/:id/sessions/:sessionId", verifyRole(["staff", "admin"]), async (req, res) => {
     try{
         const sql = `DELETE FROM class_sessions
                      WHERE id = $1
