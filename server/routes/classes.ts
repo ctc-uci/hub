@@ -178,7 +178,7 @@ classesRouter.post(
       if (err.code === "23505") {
         res.status(409).send("Class already has a session at that exact time.");
       } else if (err.code === "23503") {
-        res.status(409).send("Class not found.");
+        res.status(404).send("Class not found.");
       } else {
         res.status(500).send(err.message);
       }
