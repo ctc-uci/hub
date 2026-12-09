@@ -54,21 +54,29 @@ classesRouter.post("/", verifyRole(["staff", "admin"]), async (req, res) => {
 // Update a class by ID
 classesRouter.put("/:id", verifyRole(["staff", "admin"]), async (req, res) => {
   const id = req.params.id;
-  const { name, description, is_active } = req.body || {};
+  const sets = [];
+  const values = [id];
+  // Manually build SQL based on the request body (allows for partial updates and the ability to make any NULLABLE fields NULL). This is mainly for allowing description to be NULL.
 
+  if (Object.hasOwn(req.body, "name")) {
+    values.push(req.body.name);
+    sets.push("name = $" + values.length);
+  }
+  if (Object.hasOwn(req.body, "description")) {
+    values.push(req.body.description);
+    sets.push("description = $" + values.length);
+  }
+  if (Object.hasOwn(req.body, "is_active")) {
+    values.push(req.body.is_active);
+    sets.push("is_active = $" + values.length);
+  }
   try {
-    const result = await db.query(
-      `
-            UPDATE classes
-            SET name = COALESCE($2, name),
-                description = COALESCE($3, description),
-                is_active = COALESCE($4, is_active)
-            WHERE id = $1
-            RETURNING *`,
-      [id, name, description, is_active]
-    );
-
-    res.status(200).json(keysToCamel(result[0]));
+    const result = await db.query(`UPDATE classes SET ${sets.join(", ")} WHERE id = $1 RETURNING *`, values);
+    if (result.rowCount === 0) {
+      res.status(404).send("Class not found.");
+    } else {
+        res.status(200).json(keysToCamel(result[0]));
+    }
   } catch (err) {
     res.status(500).send(err.message);
   }
@@ -86,7 +94,11 @@ classesRouter.delete(
         `DELETE FROM classes WHERE id = $1 RETURNING *`,
         [id]
       );
-      return res.status(200).json(keysToCamel(result[0]));
+      if (result.rowCount === 0) {
+        res.status(404).send("Class not found.");
+      } else {
+        res.status(200).json(keysToCamel(result[0]));
+      }
     } catch (err) {
       if (err.code === "23503") {
         try {
@@ -94,12 +106,16 @@ classesRouter.delete(
             `
                     UPDATE classes
                     SET is_active = FALSE
-                    WHERE id = $1`,
+                    WHERE id = $1 RETURNING *`,
             [id]
           );
-          res
+          if (result.rowCount === 0) {
+            res.status(404).send("Class not found.");
+          } else {
+            res
             .status(409)
             .send("Cannot delete class with sessions. Made inactive instead.");
+          }
         } catch (updatedError) {
           res.status(500).send(updatedError.message);
         }
@@ -235,7 +251,8 @@ classesRouter.delete(
   async (req, res) => {
     try {
       const sql = `DELETE FROM class_attendance
-                     WHERE session_id = $1 AND patron_id = $2`;
+                     WHERE session_id = $1 AND patron_id = $2
+                     RETURNING *`;
       const values = [req.params.sessionId, req.params.patronId];
       const result = await db.result(sql, values);
 
