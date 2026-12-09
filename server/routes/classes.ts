@@ -174,13 +174,13 @@ classesRouter.delete(
   async (req, res) => {
     try {
       const sql = `DELETE FROM class_sessions
-                     WHERE id = $1
+                     WHERE id = $1 AND class_id = $2
                      RETURNING *`;
-      const values = [req.params.sessionId];
+      const values = [req.params.sessionId, req.params.id];
       const result = await db.result(sql, values);
 
       if (result.rowCount === 0) {
-        res.status(404).send("Session does not exist");
+        res.status(404).send("Session or class does not exist");
         return;
       }
 
@@ -204,9 +204,9 @@ classesRouter.get("/:id/sessions/:sessionId/attendance", async (req, res) => {
     const sql = `SELECT a.*, p.first_name, p.middle_initial, p.last_name
                      FROM class_attendance a
                      JOIN patrons p ON p.id = a.patron_id
-                     WHERE a.session_id = $1 AND p.deleted_at IS NULL
+                     WHERE a.session_id = $1 AND a.class_id = $2 AND p.deleted_at IS NULL
                      ORDER BY p.last_name, p.first_name`;
-    const values = [req.params.sessionId];
+    const values = [req.params.sessionId, req.params.id];
     const data = await db.query(sql, values);
 
     res.status(200).json(keysToCamel(data));
@@ -222,14 +222,14 @@ classesRouter.post("/:id/sessions/:sessionId/attendance", async (req, res) => {
     const values_patron = [req.body.patronId];
     const result_patron = await db.oneOrNone(sql_patron, values_patron);
     if (result_patron === null || result_patron.deleted_at != null) {
-      res.status(404).send("Patron not found");
+      res.status(404).send("Patron or class does not exist");
       return;
     }
 
-    const sql = `INSERT INTO class_attendance (session_id, patron_id, signed_in_by)
-                     VALUES ($1, $2, $3)
+    const sql = `INSERT INTO class_attendance (session_id, class_id, patron_id, signed_in_by)
+                     VALUES ($1, $2, $3, $4)
                      RETURNING *`;
-    const values = [req.params.sessionId, req.body.patronId, req.body.userId];
+    const values = [req.params.sessionId, req.params.id, req.body.patronId, req.body.userId];
     const result = await db.one(sql, values);
 
     res.status(201).json(keysToCamel(result));
@@ -251,8 +251,8 @@ classesRouter.delete(
   async (req, res) => {
     try {
       const sql = `DELETE FROM class_attendance
-                     WHERE session_id = $1 AND patron_id = $2`;
-      const values = [req.params.sessionId, req.params.patronId];
+                     WHERE session_id = $1 AND class_id = $2 AND patron_id = $3`;
+      const values = [req.params.sessionId, req.params.id, req.params.patronId];
       const result = await db.result(sql, values);
 
       if (result.rowCount === 0) {
