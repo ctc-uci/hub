@@ -202,6 +202,7 @@ classesRouter.delete(
 
 // TODO: Verify that Sessions does not have a PUT endpoint.
 // TODO: Verify if we want DELETE and PUT to return values.
+// TODO: Verify if POST and DELETE for Attendance should verify Role.
 
 classesRouter.get("/:id/sessions/:sessionId/attendance", async (req, res) => {
   try {
@@ -220,7 +221,7 @@ classesRouter.get("/:id/sessions/:sessionId/attendance", async (req, res) => {
   }
 });
 
-classesRouter.post("/:id/sessions/:sessionId/attendance", async (req, res) => {
+classesRouter.post("/:id/sessions/:sessionId/attendance", verifyRole(["volunteer", "staff", "admin"]), async (req, res) => {
   try {
     const sql_patron = `SELECT * FROM patrons WHERE id = $1`;
     const values_patron = [req.body.patronId];
@@ -252,6 +253,7 @@ classesRouter.post("/:id/sessions/:sessionId/attendance", async (req, res) => {
 
 classesRouter.delete(
   "/:id/sessions/:sessionId/attendance/:patronId",
+  verifyRole(["volunteer", "staff", "admin"]),
   async (req, res) => {
     try {
       const sql = `DELETE FROM class_attendance
