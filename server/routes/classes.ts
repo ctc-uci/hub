@@ -22,7 +22,11 @@ classesRouter.get("/:id", async (req, res) => {
     const id = req.params.id;
     const data = await db.query(`SELECT * FROM classes WHERE id = $1`, [id]);
 
-    res.status(200).json(keysToCamel(data));
+    if (data.length === 0) {
+      res.status(404).send("Class not found.");
+      return;
+    }
+    res.status(200).json(keysToCamel(data[0]));
   } catch (err) {
     res.status(500).send(err.message);
   }
@@ -41,7 +45,7 @@ classesRouter.post("/", verifyRole(["staff", "admin"]), async (req, res) => {
       [name, description, is_active ?? true, created_by]
     );
 
-    res.status(200).json(keysToCamel(result));
+    res.status(200).json(keysToCamel(result[0]));
   } catch (err) {
     if (err.code === "23505") {
       res.status(409).send("Class of that name already exists.");
@@ -75,14 +79,21 @@ classesRouter.put("/:id", verifyRole(["staff", "admin"]), async (req, res) => {
     return;
   }
   try {
-    const result = await db.query(`UPDATE classes SET ${sets.join(", ")} WHERE id = $1 RETURNING *`, values);
-    if (result.rowCount === 0) {
+    const result = await db.query(
+      `UPDATE classes SET ${sets.join(", ")} WHERE id = $1 RETURNING *`,
+      values
+    );
+    if (result.length === 0) {
       res.status(404).send("Class not found.");
     } else {
-        res.status(200).json(keysToCamel(result[0]));
+      res.status(200).json(keysToCamel(result[0]));
     }
   } catch (err) {
-    res.status(500).send(err.message);
+    if (err.code === "23505") {
+      res.status(409).send("Class of that name already exists.");
+    } else {
+      res.status(500).send(err.message);
+    }
   }
 });
 
@@ -98,7 +109,7 @@ classesRouter.delete(
         `DELETE FROM classes WHERE id = $1 RETURNING *`,
         [id]
       );
-      if (result.rowCount === 0) {
+      if (result.length === 0) {
         res.status(404).send("Class not found.");
       } else {
         res.status(200).json(keysToCamel(result[0]));
@@ -113,12 +124,14 @@ classesRouter.delete(
                     WHERE id = $1 RETURNING *`,
             [id]
           );
-          if (result.rowCount === 0) {
+          if (result.length === 0) {
             res.status(404).send("Class not found.");
           } else {
             res
-            .status(409)
-            .send("Cannot delete class with sessions. Made inactive instead.");
+              .status(409)
+              .send(
+                "Cannot delete class with sessions. Made inactive instead."
+              );
           }
         } catch (updatedError) {
           res.status(500).send(updatedError.message);
@@ -160,9 +173,9 @@ classesRouter.post(
             RETURNING *`,
         [class_id, session_at]
       );
-      return res.status(200).json(keysToCamel(results));
+      return res.status(200).json(keysToCamel(results[0]));
     } catch (err) {
-      if (err.code == "23505") {
+      if (err.code === "23505") {
         res.status(409).send("Class already has a session at that exact time.");
       } else {
         res.status(500).send(err.message);
@@ -200,16 +213,13 @@ classesRouter.delete(
   }
 );
 
-// TODO: Verify that Sessions does not have a PUT endpoint.
-// TODO: Verify if we want DELETE and PUT to return values.
-// TODO: Verify if POST and DELETE for Attendance should verify Role.
-
 classesRouter.get("/:id/sessions/:sessionId/attendance", async (req, res) => {
   try {
     const sql = `SELECT a.*, p.first_name, p.middle_initial, p.last_name
                      FROM class_attendance a
                      JOIN patrons p ON p.id = a.patron_id
-                     WHERE a.session_id = $1 AND a.class_id = $2 AND p.deleted_at IS NULL
+                     JOIN class_sessions cs ON cs.id = a.session_id
+                     WHERE a.session_id = $1 AND cs.class_id = $2 AND p.deleted_at IS NULL
                      ORDER BY p.last_name, p.first_name`;
     const values = [req.params.sessionId, req.params.id];
     const data = await db.query(sql, values);
@@ -221,43 +231,68 @@ classesRouter.get("/:id/sessions/:sessionId/attendance", async (req, res) => {
   }
 });
 
-classesRouter.post("/:id/sessions/:sessionId/attendance", verifyRole(["volunteer", "staff", "admin"]), async (req, res) => {
-  try {
-    const sql_patron = `SELECT * FROM patrons WHERE id = $1`;
-    const values_patron = [req.body.patronId];
-    const result_patron = await db.oneOrNone(sql_patron, values_patron);
-    if (result_patron === null || result_patron.deleted_at != null) {
-      res.status(404).send("Patron or class does not exist");
-      return;
-    }
+classesRouter.post(
+  "/:id/sessions/:sessionId/attendance",
+  verifyRole(["volunteer", "staff", "admin"]),
+  async (req, res) => {
+    try {
+      const sql_patron = `SELECT * FROM patrons WHERE id = $1`;
+      const values_patron = [req.body.patronId];
+      const result_patron = await db.oneOrNone(sql_patron, values_patron);
+      if (
+        result_patron === null ||
+        (result_patron.deleted_at !== null &&
+          result_patron.deleted_at !== undefined)
+      ) {
+        res.status(404).send("Patron not found");
+        return;
+      }
 
-    const sql = `INSERT INTO class_attendance (session_id, class_id, patron_id, signed_in_by)
-                     VALUES ($1, $2, $3, $4)
+      const session = await db.oneOrNone(
+        `SELECT id FROM class_sessions WHERE id = $1 AND class_id = $2`,
+        [req.params.sessionId, req.params.id]
+      );
+      if (session === null) {
+        res.status(404).send("Session or class does not exist");
+        return;
+      }
+
+      const sql = `INSERT INTO class_attendance (session_id, patron_id, signed_in_by)
+                     VALUES ($1, $2, $3)
                      RETURNING *`;
-    const values = [req.params.sessionId, req.params.id, req.body.patronId, req.body.userId];
-    const result = await db.one(sql, values);
+      const values = [
+        req.params.sessionId,
+        req.body.patronId,
+        req.body.userId,
+      ];
+      const result = await db.one(sql, values);
 
-    res.status(201).json(keysToCamel(result));
-  } catch (err: any) {
-    if (err.code === "23505") {
-      res.status(409).send("Already signed into session");
-      return;
-    } else if (err.code === "23503") {
-      res.status(409).send("Session or patron does not exist");
-      return;
+      res.status(201).json(keysToCamel(result));
+    } catch (err: any) {
+      if (err.code === "23505") {
+        res.status(409).send("Already signed into session");
+        return;
+      } else if (err.code === "23503") {
+        res.status(409).send("Session or patron does not exist");
+        return;
+      }
+      console.error(err);
+      res.status(500).send(err.message);
     }
-    console.error(err);
-    res.status(500).send(err.message);
   }
-});
+);
 
 classesRouter.delete(
   "/:id/sessions/:sessionId/attendance/:patronId",
   verifyRole(["volunteer", "staff", "admin"]),
   async (req, res) => {
     try {
-      const sql = `DELETE FROM class_attendance
-                     WHERE session_id = $1 AND class_id = $2 AND patron_id = $3`;
+      const sql = `DELETE FROM class_attendance a
+                     USING class_sessions s
+                     WHERE a.session_id = s.id
+                       AND a.session_id = $1
+                       AND s.class_id = $2
+                       AND a.patron_id = $3`;
       const values = [req.params.sessionId, req.params.id, req.params.patronId];
       const result = await db.result(sql, values);
 
