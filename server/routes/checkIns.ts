@@ -1,14 +1,10 @@
 import { keysToCamel } from "@/common/utils";
 import { db } from "@/db/db-pgp";
 import { Router } from "express";
+import { getActiveFlags, createAlerts } from "@/common/flags";
 
 export const checkInRouter = Router();
 
-// POST /check-ins check a patron in to a service
-
-checkInRouter.post("/", async (req, res) => {
-
-});
 
 // GET /check-ins list check-ins, query params serviceId, date, status and ticketGiven (powers the waitlist, Awaiting Ticket and Given Ticket Today lists)
 
@@ -102,7 +98,9 @@ checkInRouter.get("/unit-status", async (req, res) => {
 const TODAY = "(now() AT TIME ZONE 'America/Los_Angeles')::date";
 const NOW = "(now() AT TIME ZONE 'America/Los_Angeles')::time";
 
-//temp helpers for testing -> !! not going in final pr
+
+/*
+temp helpers for testing -> !! not going in final pr
 const getActiveFlags = (patronId) =>
   db.any(
     `SELECT * FROM patron_flags
@@ -117,7 +115,7 @@ const createAlerts = (checkInId, flags) =>
       db.one("INSERT INTO alerts (check_in_id, flag_id) VALUES ($1, $2) RETURNING *", [checkInId, f.id])
     )
   );
-
+ */
   
 
 // POST /check-ins  check a patron in to a service
