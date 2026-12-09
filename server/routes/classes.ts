@@ -238,7 +238,7 @@ classesRouter.post("/:id/sessions/:sessionId/attendance", async (req, res) => {
       res.status(409).send("Already signed into session");
       return;
     } else if (err.code === "23503") {
-      res.status(409).send("Session does not exist");
+      res.status(409).send("Session or patron does not exist");
       return;
     }
     console.error(err);
@@ -251,8 +251,7 @@ classesRouter.delete(
   async (req, res) => {
     try {
       const sql = `DELETE FROM class_attendance
-                     WHERE session_id = $1 AND patron_id = $2
-                     RETURNING *`;
+                     WHERE session_id = $1 AND patron_id = $2`;
       const values = [req.params.sessionId, req.params.patronId];
       const result = await db.result(sql, values);
 
