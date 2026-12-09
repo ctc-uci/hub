@@ -38,7 +38,7 @@ classesRouter.post("/", verifyRole(["staff", "admin"]), async (req, res) => {
             INSERT INTO classes (name, description, is_active, created_by)
             VALUES ($1, $2, $3, $4)
             RETURNING *`,
-      [name, description, is_active, created_by]
+      [name, description, is_active ?? true, created_by]
     );
 
     res.status(200).json(keysToCamel(result));
