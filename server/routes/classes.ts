@@ -177,6 +177,8 @@ classesRouter.post(
     } catch (err) {
       if (err.code === "23505") {
         res.status(409).send("Class already has a session at that exact time.");
+      } else if (err.code === "23503") {
+        res.status(409).send("Class not found.");
       } else {
         res.status(500).send(err.message);
       }
@@ -197,18 +199,18 @@ classesRouter.delete(
       const result = await db.result(sql, values);
 
       if (result.rowCount === 0) {
-        res.status(404).send("Session or class does not exist");
+        res.status(404).send("Session or class not found");
         return;
       }
 
       res.sendStatus(204);
     } catch (err: any) {
       if (err.code === "23503") {
-        res.status(409).send("Session still has sign-ins");
+        res.status(409).send("Session still has sign-ins.");
         return;
       }
       console.error(err);
-      res.status(500).send("Failed to select session");
+      res.status(500).send("Failed to select session.");
     }
   }
 );
@@ -244,7 +246,7 @@ classesRouter.post(
         (result_patron.deleted_at !== null &&
           result_patron.deleted_at !== undefined)
       ) {
-        res.status(404).send("Patron not found");
+        res.status(404).send("Patron not found.");
         return;
       }
 
@@ -253,27 +255,23 @@ classesRouter.post(
         [req.params.sessionId, req.params.id]
       );
       if (session === null) {
-        res.status(404).send("Session or class does not exist");
+        res.status(404).send("Session or class not found.");
         return;
       }
 
       const sql = `INSERT INTO class_attendance (session_id, patron_id, signed_in_by)
                      VALUES ($1, $2, $3)
                      RETURNING *`;
-      const values = [
-        req.params.sessionId,
-        req.body.patronId,
-        req.body.userId,
-      ];
+      const values = [req.params.sessionId, req.body.patronId, req.body.userId];
       const result = await db.one(sql, values);
 
       res.status(201).json(keysToCamel(result));
     } catch (err: any) {
       if (err.code === "23505") {
-        res.status(409).send("Already signed into session");
+        res.status(409).send("Already signed into session.");
         return;
       } else if (err.code === "23503") {
-        res.status(409).send("Session or patron does not exist");
+        res.status(409).send("Session or patron not found.");
         return;
       }
       console.error(err);
@@ -297,7 +295,7 @@ classesRouter.delete(
       const result = await db.result(sql, values);
 
       if (result.rowCount === 0) {
-        res.status(404).send("There is no sign-in to remove");
+        res.status(404).send("There is no sign-in to remove.");
         return;
       }
 
