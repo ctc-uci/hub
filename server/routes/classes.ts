@@ -70,6 +70,10 @@ classesRouter.put("/:id", verifyRole(["staff", "admin"]), async (req, res) => {
     values.push(req.body.is_active);
     sets.push("is_active = $" + values.length);
   }
+  if (sets.length === 0) {
+    res.status(400).send("No fields to update.");
+    return;
+  }
   try {
     const result = await db.query(`UPDATE classes SET ${sets.join(", ")} WHERE id = $1 RETURNING *`, values);
     if (result.rowCount === 0) {
@@ -158,7 +162,7 @@ classesRouter.post(
       );
       return res.status(200).json(keysToCamel(results));
     } catch (err) {
-      if (err.code == 23505) {
+      if (err.code == "23505") {
         res.status(409).send("Class already has a session at that exact time.");
       } else {
         res.status(500).send(err.message);
