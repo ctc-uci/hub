@@ -1,4 +1,4 @@
-import { keysToCamel } from "@/common/utils";
+import { isNumeric, keysToCamel } from "@/common/utils";
 import express from "express";
 import { db } from "@/db/db-pgp";
 import { verifyRole } from "@/middleware";
@@ -7,9 +7,24 @@ const auditLogRouter = express.Router();
 auditLogRouter.use(express.json());
 auditLogRouter.use(verifyRole("admin"));
 
+const isValidId = (value: unknown) =>
+    value === undefined || (typeof value === "string" && isNumeric(value));
+
+const isValidDate = (value: unknown) =>
+    value === undefined ||
+    (typeof value === "string" && !Number.isNaN(Date.parse(value)));
+
 auditLogRouter.get("/", async (req, res) => {
     try {
         const { userId, patronId, entity, from, to } = req.query;
+
+        if (!isValidId(userId) || !isValidId(patronId)) {
+            return res.status(400).send("userId and patronId must be numbers");
+        }
+        if (!isValidDate(from) || !isValidDate(to)) {
+            return res.status(400).send("from and to must be valid dates");
+        }
+
         const toIsDateOnly = typeof to === "string" && /^\d{4}-\d{2}-\d{2}$/.test(to);
 
         const sql = 
@@ -43,6 +58,9 @@ auditLogRouter.get("/", async (req, res) => {
 
 auditLogRouter.get("/patron/:patronId", async (req, res) => {
     try {
+        if (!isNumeric(req.params.patronId)) {
+            return res.status(400).send("patronId must be a number");
+        }
         const sql = `SELECT * FROM audit_logs
                      WHERE patron_id = $1
                      ORDER BY created_at DESC`;
