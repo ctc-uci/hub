@@ -215,7 +215,7 @@ checkInRouter.post("/", verifyToken, async (req, res) => {
         [patronId, serviceId, slot?.unit_id ?? null, slot?.time_slot_id ?? null, checkInStatus, userId]
       );
 
-      // not createAlerts / runs outside this transaction so it can't see the new check-in
+      // insert alerts in the same transaction as the check-in
       const alerts = await t.any(
         "INSERT INTO alerts (check_in_id, flag_id) SELECT $1, unnest($2::int[]) RETURNING *",
         [checkIn.id, flags.filter((f) => f.type === "bolo").map((f) => f.id)]
