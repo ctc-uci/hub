@@ -1,9 +1,11 @@
 import { keysToCamel } from "@/common/utils";
 import express from "express";
 import { db } from "@/db/db-pgp";
+import { verifyRole } from "@/middleware";
 
 const auditLogRouter = express.Router();
 auditLogRouter.use(express.json());
+auditLogRouter.use(verifyRole("admin"));
 
 auditLogRouter.get("/", async (req, res) => {
     try {
