@@ -35,7 +35,7 @@ auditLogRouter.get("/", async (req, res) => {
              AND ($4 IS NULL OR created_at >= $4)
              AND ($5 IS NULL OR created_at <= $5)
              AND ($6 IS NULL OR created_at < $6::date + 1)
-             ORDER BY created_at DESC`;
+             ORDER BY created_at DESC, id DESC`;
 
         const values = [
             userId ?? null,
@@ -63,7 +63,7 @@ auditLogRouter.get("/patron/:patronId", async (req, res) => {
         }
         const sql = `SELECT * FROM audit_logs
                      WHERE patron_id = $1
-                     ORDER BY created_at DESC`;
+                     ORDER BY created_at DESC, id DESC`;
         const values = [req.params.patronId];
         const data = await db.query(sql, values);
         res.status(200).json(
