@@ -1,5 +1,6 @@
 import { keysToCamel } from "@/common/utils";
 import { db } from "@/db/db-pgp";
+import { verifyToken } from "@/middleware";
 import { Router } from "express";
 import { getActiveFlags, createAlerts } from "@/common/flags";
 
@@ -118,14 +119,22 @@ const createAlerts = (checkInId, flags) =>
  */
   
 
+const getUserId = async (res) => {
+  const user = await db.oneOrNone("SELECT id FROM users WHERE firebase_uid = $1", [res.locals.decodedToken.uid]);
+  return user?.id;
+};
+
 // POST /check-ins  check a patron in to a service
-checkInRouter.post("/", async (req, res) => {
+checkInRouter.post("/", verifyToken, async (req, res) => {
   try {
-    const { patronId, serviceId, userId, unitId = null, timeSlotId = null } = req.body ?? {};
+    const { patronId, serviceId, unitId = null, timeSlotId = null } = req.body ?? {};
     const isId = (v: unknown) => /^\d+$/.test(String(v ?? ""));
 
-    if (!isId(patronId) || !isId(serviceId) || !isId(userId)) return res.status(400).send("patronId, serviceId and userId are required");
+    if (!isId(patronId) || !isId(serviceId)) return res.status(400).send("patronId and serviceId are required");
     if ((unitId !== null && !isId(unitId)) || (timeSlotId !== null && !isId(timeSlotId))) return res.status(400).send("Invalid unitId or timeSlotId");
+
+    const userId = await getUserId(res);
+    if (!userId) return res.status(403).send("No user account for this login");
 
     const patron = await db.oneOrNone("SELECT 1 FROM patrons WHERE id = $1 AND deleted_at IS NULL", [patronId]);
     if (!patron) return res.status(404).send("Patron not found");
@@ -151,6 +160,8 @@ checkInRouter.post("/", async (req, res) => {
         [serviceId]
       );
       if (!service) return [404, "Service not found"];
+      if (service.check_in_mode !== "slotted" && (unitId !== null || timeSlotId !== null))
+        return [400, "unitId and timeSlotId are only for slotted services"];
 
       let checkInStatus = "checked_in";
       let slot = null;
@@ -174,24 +185,17 @@ checkInRouter.post("/", async (req, res) => {
             WHERE ts.service_id = $1 AND ts.is_enabled AND su.is_active
               AND ts.slot_date = ${TODAY} AND ts.end_time > ${NOW}
               AND ($2::int IS NULL OR su.id = $2) AND ($3::int IS NULL OR ts.id = $3)
-              AND NOT EXISTS (SELECT 1 FROM check_ins c WHERE c.time_slot_id = ts.id AND c.unit_id = su.id)
+              AND NOT EXISTS (SELECT 1 FROM check_ins c WHERE c.time_slot_id = ts.id AND (c.unit_id = su.id OR c.patron_id = $4))
             ORDER BY ts.start_time, su.id
             LIMIT 1`,
-          [serviceId, unitId, timeSlotId]
+          [serviceId, unitId, timeSlotId, patronId]
         );
 
 
-        if (slot) {
-          const doubleBooked = await t.oneOrNone(
-            "SELECT 1 FROM check_ins WHERE patron_id = $1 AND time_slot_id = $2",
-            [patronId, slot.time_slot_id]
-          );
-          if (doubleBooked) return [409, "Patron is already booked in that time slot"];
-
-        } else if (unitId !== null || timeSlotId !== null) {
+        if (!slot && (unitId !== null || timeSlotId !== null)) {
           return [409, "Requested unit or time slot is not available"];
 
-        } else {
+        } else if (!slot) {
          
           const { full } = await t.one(
             `SELECT count(*) >= COALESCE($2, 2147483647) AS full FROM check_ins
@@ -211,21 +215,25 @@ checkInRouter.post("/", async (req, res) => {
         [patronId, serviceId, slot?.unit_id ?? null, slot?.time_slot_id ?? null, checkInStatus, userId]
       );
 
-      return [201, checkIn];
+      // not createAlerts / runs outside this transaction so it can't see the new check-in
+      const alerts = await t.any(
+        "INSERT INTO alerts (check_in_id, flag_id) SELECT $1, unnest($2::int[]) RETURNING *",
+        [checkIn.id, flags.filter((f) => f.type === "bolo").map((f) => f.id)]
+      );
+
+      return [201, { checkIn, alerts }];
     });
 
     if (status !== 201) return res.status(status).send(body);
 
-    const checkIn = body;
-    const alerts = await createAlerts(checkIn.id, flags.filter((f) => f.type === "bolo"));
-    res.status(201).json(keysToCamel({ checkIn, alerts }));
+    res.status(201).json(keysToCamel(body));
 
   } catch (err) {
 
     if ((err as { constraint?: string }).constraint === "uq_slot_unit") return res.status(409).send("That unit is already booked for that time slot");
-    if ((err as { code?: string }).code === "23503") return res.status(400).send("userId does not match a user");
 
-    res.status(500).send((err as Error).message);
+    console.error(err);
+    res.status(500).send("Internal server error");
   }
 });
 
@@ -264,29 +272,35 @@ checkInRouter.put("/:id/assign", async (req, res) => {
 
 
 
-    const doubleBooked = await db.oneOrNone(
-      "SELECT 1 FROM check_ins WHERE patron_id = $1 AND time_slot_id = $2 AND id <> $3",
-      [checkIn.patron_id, timeSlotId, id]
-    );
+    // same service lock as POST, so two requests can't both pass the double-booking check
+    const updated = await db.tx(async (t) => {
+      await t.one("SELECT id FROM services WHERE id = $1 FOR UPDATE", [checkIn.service_id]);
+
+      const doubleBooked = await t.oneOrNone(
+        "SELECT 1 FROM check_ins WHERE patron_id = $1 AND time_slot_id = $2 AND id <> $3",
+        [checkIn.patron_id, timeSlotId, id]
+      );
     
-    if (doubleBooked) return res.status(409).send("Patron is already booked in that time slot");
+      if (doubleBooked) return null;
 
 
 
-    const updated = await db.one(
-      `UPDATE check_ins
-          SET unit_id = $2, time_slot_id = $3, status = 'checked_in'
-        WHERE id = $1
-        RETURNING *`,
-      [id, unitId, timeSlotId]
-    );
+      return t.one(
+        `UPDATE check_ins
+            SET unit_id = $2, time_slot_id = $3, status = 'checked_in'
+          WHERE id = $1
+          RETURNING *`,
+        [id, unitId, timeSlotId]
+      );
+    });
 
+    if (!updated) return res.status(409).send("Patron is already booked in that time slot");
     res.status(200).json(keysToCamel(updated));
 
   } catch (err) {
-    if ((err as { constraint?: string }).constraint === "uq_slot_unit")
-      return res.status(409).send("That unit is already booked for that time slot");
-    res.status(500).send((err as Error).message);
+    if ((err as { constraint?: string }).constraint === "uq_slot_unit") return res.status(409).send("That unit is already booked for that time slot");
+    console.error(err);
+    res.status(500).send("Internal server error");
   }
 });
 
@@ -313,7 +327,8 @@ checkInRouter.put("/:id/start", async (req, res) => {
     if (!updated) return res.status(409).send("Check-in already started");
     res.status(200).json(keysToCamel(updated));
   } catch (err) {
-    res.status(500).send((err as Error).message);
+    console.error(err);
+    res.status(500).send("Internal server error");
   }
 });
 
@@ -340,7 +355,8 @@ checkInRouter.put("/:id/end", async (req, res) => {
     if (!updated) return res.status(409).send("Check-in already ended");
     res.status(200).json(keysToCamel(updated));
   } catch (err) {
-    res.status(500).send((err as Error).message);
+    console.error(err);
+    res.status(500).send("Internal server error");
   }
 });
 
@@ -348,12 +364,13 @@ checkInRouter.put("/:id/end", async (req, res) => {
 
 
 // PUT /check-ins/:id/ticket  give a patron their ticket
-checkInRouter.put("/:id/ticket", async (req, res) => {
+checkInRouter.put("/:id/ticket", verifyToken, async (req, res) => {
   try {
     const { id } = req.params;
-    const { userId } = req.body ?? {};
     if (!/^\d+$/.test(id)) return res.status(400).send("Invalid check-in id");
-    if (!/^\d+$/.test(String(userId ?? ""))) return res.status(400).send("userId is required");
+
+    const userId = await getUserId(res);
+    if (!userId) return res.status(403).send("No user account for this login");
 
     const checkIn = await db.oneOrNone(
       `SELECT c.id, c.ticket_given_at, s.check_in_mode
@@ -379,8 +396,8 @@ checkInRouter.put("/:id/ticket", async (req, res) => {
     res.status(200).json(keysToCamel(updated));
 
   } catch (err) {
-    if ((err as { code?: string }).code === "23503") return res.status(400).send("userId does not match a user");
-    res.status(500).send((err as Error).message);
+    console.error(err);
+    res.status(500).send("Internal server error");
   }
 });
 
@@ -399,7 +416,8 @@ checkInRouter.delete("/:id", async (req, res) => {
 
     res.status(200).json(keysToCamel(deleted[0]));
   } catch (err) {
-    res.status(500).send((err as Error).message);
+    console.error(err);
+    res.status(500).send("Internal server error");
   }
 });
 
