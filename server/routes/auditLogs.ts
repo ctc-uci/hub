@@ -10,6 +10,8 @@ auditLogRouter.use(verifyRole("admin"));
 auditLogRouter.get("/", async (req, res) => {
     try {
         const { userId, patronId, entity, from, to } = req.query;
+        const toIsDateOnly = typeof to === "string" && /^\d{4}-\d{2}-\d{2}$/.test(to);
+
         const sql = 
             `SELECT * FROM audit_logs
              WHERE ($1 IS NULL OR user_id = $1)
@@ -17,6 +19,7 @@ auditLogRouter.get("/", async (req, res) => {
              AND ($3 IS NULL OR entity = $3)
              AND ($4 IS NULL OR created_at >= $4)
              AND ($5 IS NULL OR created_at <= $5)
+             AND ($6 IS NULL OR created_at < $6::date + 1)
              ORDER BY created_at DESC`;
 
         const values = [
@@ -24,7 +27,8 @@ auditLogRouter.get("/", async (req, res) => {
             patronId ?? null,
             entity ?? null,
             from ?? null,
-            to ?? null,
+            toIsDateOnly ? null : to ?? null,
+            toIsDateOnly ? to : null
         ];
 
         const data = await db.query(sql, values);
