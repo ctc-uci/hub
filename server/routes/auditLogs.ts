@@ -26,7 +26,9 @@ auditLogRouter.get("/", async (req, res) => {
         ];
 
         const data = await db.query(sql, values);
-        res.status(200).json(keysToCamel(data));
+        res.status(200).json(
+            data.map(({ changes, ...row}) => ({ ...keysToCamel(row), changes }))
+        );
     } catch (err) {
         console.error(err);
         res.status(500).send("Failed to fetch audit logs");
@@ -40,7 +42,9 @@ auditLogRouter.get("/patron/:patronId", async (req, res) => {
                      ORDER BY created_at DESC`;
         const values = [req.params.patronId];
         const data = await db.query(sql, values);
-        res.status(200).json(keysToCamel(data));
+        res.status(200).json(
+            data.map(({ changes, ...row}) => ({ ...keysToCamel(row), changes }))
+        );
     } catch (err) {
         console.error(err);
         res.status(500).send("Failed to fetch audit logs");
