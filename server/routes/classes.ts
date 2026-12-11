@@ -1,10 +1,35 @@
-import { keysToCamel } from "@/common/utils";
+import { isNumeric, keysToCamel } from "@/common/utils";
 import { db } from "@/db/db-pgp";
 import { verifyRole } from "@/middleware";
 import express from "express";
+import type { Response } from "express";
 
 const classesRouter = express.Router();
 classesRouter.use(express.json());
+
+const requireNumericParams = (
+  res: Response,
+  params: Record<string, string | undefined>
+) => {
+  for (const [name, value] of Object.entries(params)) {
+    if (value === undefined || !isNumeric(value)) {
+      res.status(400).send(`${name} must be a number`);
+      return false;
+    }
+  }
+  return true;
+};
+
+const isIdValue = (value: unknown) =>
+  value !== undefined && value !== null && isNumeric(String(value));
+
+const requireJsonObject = (res: Response, body: unknown) => {
+  if (body === null || typeof body !== "object" || Array.isArray(body)) {
+    res.status(400).send("Request body must be a JSON object");
+    return false;
+  }
+  return true;
+};
 
 // Get active classes
 classesRouter.get("/", async (req, res) => {
@@ -18,6 +43,10 @@ classesRouter.get("/", async (req, res) => {
 
 // Get class by ID
 classesRouter.get("/:id", async (req, res) => {
+  if (!requireNumericParams(res, { id: req.params.id })) {
+    return;
+  }
+
   try {
     const id = req.params.id;
     const data = await db.query(`SELECT * FROM classes WHERE id = $1`, [id]);
@@ -34,7 +63,24 @@ classesRouter.get("/:id", async (req, res) => {
 
 // Create a class
 classesRouter.post("/", verifyRole(["staff", "admin"]), async (req, res) => {
+  if (!requireJsonObject(res, req.body)) {
+    return;
+  }
+
   const { name, description, is_active, created_by } = req.body;
+
+  if (typeof name !== "string" || name.trim() === "") {
+    res.status(400).send("name is required");
+    return;
+  }
+  if (!isIdValue(created_by)) {
+    res.status(400).send("created_by must be a number");
+    return;
+  }
+  if (is_active !== undefined && typeof is_active !== "boolean") {
+    res.status(400).send("is_active must be a boolean");
+    return;
+  }
 
   try {
     const result = await db.query(
@@ -57,6 +103,13 @@ classesRouter.post("/", verifyRole(["staff", "admin"]), async (req, res) => {
 
 // Update a class by ID
 classesRouter.put("/:id", verifyRole(["staff", "admin"]), async (req, res) => {
+  if (!requireNumericParams(res, { id: req.params.id })) {
+    return;
+  }
+  if (!requireJsonObject(res, req.body)) {
+    return;
+  }
+
   const id = req.params.id;
   const sets = [];
   const values = [id];
@@ -102,6 +155,10 @@ classesRouter.delete(
   "/:id",
   verifyRole(["staff", "admin"]),
   async (req, res) => {
+    if (!requireNumericParams(res, { id: req.params.id })) {
+      return;
+    }
+
     const id = req.params.id;
 
     try {
@@ -127,11 +184,7 @@ classesRouter.delete(
           if (result.length === 0) {
             res.status(404).send("Class not found.");
           } else {
-            res
-              .status(409)
-              .send(
-                "Cannot delete class with sessions. Made inactive instead."
-              );
+            res.status(200).json(keysToCamel(result[0]));
           }
         } catch (updatedError) {
           res.status(500).send(updatedError.message);
@@ -145,6 +198,10 @@ classesRouter.delete(
 
 // List class's sessions
 classesRouter.get("/:id/sessions", async (req, res) => {
+  if (!requireNumericParams(res, { id: req.params.id })) {
+    return;
+  }
+
   const id = req.params.id;
 
   try {
@@ -163,8 +220,24 @@ classesRouter.post(
   "/:id/sessions",
   verifyRole(["staff", "admin"]),
   async (req, res) => {
+    if (!requireNumericParams(res, { id: req.params.id })) {
+      return;
+    }
+    if (!requireJsonObject(res, req.body)) {
+      return;
+    }
+
     const class_id = req.params.id;
     const { session_at } = req.body;
+
+    if (
+      session_at === undefined ||
+      session_at === null ||
+      Number.isNaN(Date.parse(String(session_at)))
+    ) {
+      res.status(400).send("session_at must be a valid date");
+      return;
+    }
 
     try {
       const results = await db.query(
@@ -191,6 +264,15 @@ classesRouter.delete(
   "/:id/sessions/:sessionId",
   verifyRole(["staff", "admin"]),
   async (req, res) => {
+    if (
+      !requireNumericParams(res, {
+        id: req.params.id,
+        sessionId: req.params.sessionId,
+      })
+    ) {
+      return;
+    }
+
     try {
       const sql = `DELETE FROM class_sessions
                      WHERE id = $1 AND class_id = $2
@@ -216,6 +298,15 @@ classesRouter.delete(
 );
 
 classesRouter.get("/:id/sessions/:sessionId/attendance", async (req, res) => {
+  if (
+    !requireNumericParams(res, {
+      id: req.params.id,
+      sessionId: req.params.sessionId,
+    })
+  ) {
+    return;
+  }
+
   try {
     const sql = `SELECT a.*, p.first_name, p.middle_initial, p.last_name
                      FROM class_attendance a
@@ -237,6 +328,26 @@ classesRouter.post(
   "/:id/sessions/:sessionId/attendance",
   verifyRole(["volunteer", "staff", "admin"]),
   async (req, res) => {
+    if (
+      !requireNumericParams(res, {
+        id: req.params.id,
+        sessionId: req.params.sessionId,
+      })
+    ) {
+      return;
+    }
+    if (!requireJsonObject(res, req.body)) {
+      return;
+    }
+    if (!isIdValue(req.body.patronId)) {
+      res.status(400).send("patronId must be a number");
+      return;
+    }
+    if (!isIdValue(req.body.userId)) {
+      res.status(400).send("userId must be a number");
+      return;
+    }
+
     try {
       const sql_patron = `SELECT * FROM patrons WHERE id = $1`;
       const values_patron = [req.body.patronId];
@@ -284,6 +395,16 @@ classesRouter.delete(
   "/:id/sessions/:sessionId/attendance/:patronId",
   verifyRole(["volunteer", "staff", "admin"]),
   async (req, res) => {
+    if (
+      !requireNumericParams(res, {
+        id: req.params.id,
+        sessionId: req.params.sessionId,
+        patronId: req.params.patronId,
+      })
+    ) {
+      return;
+    }
+
     try {
       const sql = `DELETE FROM class_attendance a
                      USING class_sessions s
