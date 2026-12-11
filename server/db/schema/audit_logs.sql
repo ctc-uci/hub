@@ -17,3 +17,6 @@ CREATE TABLE IF NOT EXISTS audit_logs (
 
 CREATE INDEX IF NOT EXISTS audit_logs_patron_id_created_at_idx
     ON audit_logs (patron_id, created_at);
+
+CREATE INDEX IF NOT EXISTS audit_logs_created_at_id_idx
+    ON audit_logs (created_at DESC, id DESC);
