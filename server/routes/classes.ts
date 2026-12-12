@@ -292,7 +292,7 @@ classesRouter.delete(
         return;
       }
       console.error(err);
-      res.status(500).send("Failed to select session.");
+      res.status(500).send("Failed to delete session.");
     }
   }
 );
