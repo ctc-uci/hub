@@ -14,6 +14,9 @@ const PG_ERRORS = {
 const PATRON_PHASES = ["basic", "basic_classes", "full", "housed"];
 
 // ========================= Validation helpers =========================
+// True when a value was actually sent (not undefined or null)
+const isPresent = (value) => value !== undefined && value !== null;
+
 const isNonBlankString = (value) =>
   typeof value === "string" && value.trim() !== "";
 
@@ -121,7 +124,7 @@ patronsRouter.post("/", async (req, res) => {
       return res.status(400).send("firstName and lastName are required");
     }
 
-    if (middleInitial != null && !isValidMiddleInitial(middleInitial)) {
+    if (isPresent(middleInitial) && !isValidMiddleInitial(middleInitial)) {
       return res.status(400).send("middleInitial must be a single letter");
     }
 
@@ -129,14 +132,13 @@ patronsRouter.post("/", async (req, res) => {
       return res.status(400).send(`currentPhase ${PHASE_ERROR}`);
     }
 
-    if (notice != null && typeof notice !== "string") {
+    if (isPresent(notice) && typeof notice !== "string") {
       return res.status(400).send("notice must be text");
     }
 
     if (!isValidDate(firstVisitDate)) {
       return res.status(400).send(DATE_ERROR);
     }
-
     // Until auth is wired up, the acting user's id comes from the body
     if (userId === undefined || !isNumeric(String(userId))) {
       return res.status(400).send("userId is required and must be a number");
@@ -214,26 +216,25 @@ patronsRouter.put("/:id", async (req, res) => {
     }
 
     // Only validate fields that were sent (null means "keep the current value")
-    if (firstName != null && !isNonBlankString(firstName)) {
+    if (isPresent(firstName) && !isNonBlankString(firstName)) {
       return res.status(400).send("firstName cannot be empty");
     }
 
-    if (lastName != null && !isNonBlankString(lastName)) {
+    if (isPresent(lastName) && !isNonBlankString(lastName)) {
       return res.status(400).send("lastName cannot be empty");
     }
 
-    if (middleInitial != null && !isValidMiddleInitial(middleInitial)) {
+    if (isPresent(middleInitial) && !isValidMiddleInitial(middleInitial)) {
       return res.status(400).send("middleInitial must be a single letter");
     }
 
-    if (notice != null && typeof notice !== "string") {
+    if (isPresent(notice) && typeof notice !== "string") {
       return res.status(400).send("notice must be text");
     }
 
-    if (firstVisitDate != null && !isValidDate(firstVisitDate)) {
+    if (isPresent(firstVisitDate) && !isValidDate(firstVisitDate)) {
       return res.status(400).send(DATE_ERROR);
     }
-
     // COALESCE keeps the current value for any field that wasn't sent
     const patron = await db.oneOrNone(
       `UPDATE patrons SET
