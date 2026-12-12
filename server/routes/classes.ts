@@ -70,7 +70,7 @@ classesRouter.post("/", verifyRole(["staff", "admin"]), async (req, res) => {
   const { name, description, is_active, created_by } = req.body;
 
   if (typeof name !== "string" || name.trim() === "") {
-    res.status(400).send("name is required");
+    res.status(400).send("name is required and must be a string");
     return;
   }
   if (!isIdValue(created_by)) {
