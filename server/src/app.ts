@@ -6,6 +6,7 @@ import cors from "cors";
 import dotenv from "dotenv";
 import express from "express";
 import schedule from "node-schedule"; // TODO: Keep only if scheduling cronjobs
+import { patronsRouter } from "@/routes/patrons";
 
 dotenv.config();
 
@@ -32,6 +33,7 @@ if (process.env.NODE_ENV === "production") {
 
 app.use("/", sampleRouter); // TODO: delete sample endpoint
 app.use("/users", usersRouter);
+app.use("/patrons", patronsRouter);
 
 // Listening is moved to server.ts to enable importing app in tests
 export default app;

@@ -2,5 +2,7 @@ export type User = {
   id: number;
   email: string;
   firebaseUid: string;
-  role: "user" | "admin";
+  firstName: string;
+  lastName: string;
+  role: "volunteer" | "staff" | "admin";
 };
