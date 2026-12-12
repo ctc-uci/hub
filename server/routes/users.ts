@@ -41,9 +41,13 @@ usersRouter.post("/", async (req, res) => {
 
     if (
       typeof email !== "string" ||
+      email.trim() === "" ||
       typeof firebaseUid !== "string" ||
+      firebaseUid.trim() === "" ||
       typeof firstName !== "string" ||
-      typeof lastName !== "string"
+      firstName.trim() === "" ||
+      typeof lastName !== "string" ||
+      lastName.trim() === ""
     ) {
       return res
         .status(400)
@@ -92,7 +96,7 @@ usersRouter.put("/:id", async (req, res) => {
       );
 
       // Keep the Firebase login email in sync; if this throws, the db update rolls back
-      if (updatedUser && email !== undefined) {
+      if (updatedUser && email !== undefined && email !== null) {
         await admin.auth().updateUser(updatedUser.firebase_uid, { email });
       }
 
