@@ -482,8 +482,10 @@ demographicsRouter.get("/patrons/:patronId", async (req, res) => {
   try {
     const { patronId } = req.params;
 
-    const answers = await db.query("SELECT * FROM patron_demographic_answers WHERE patron_id = $1", 
-        [patronId]);
+    const answers = await db.query(
+      "SELECT * FROM patron_demographic_answers WHERE patron_id = $1",
+      [patronId]
+    );
 
     res.status(200).json(keysToCamel(answers));
   } catch (err) {
@@ -491,119 +493,128 @@ demographicsRouter.get("/patrons/:patronId", async (req, res) => {
   }
 });
 
-// Save a patron's answers 
+// Save a patron's answers
 demographicsRouter.put("/patrons/:patronId", async (req, res) => {
   try {
     const { patronId } = req.params;
-    const { answers } = req.body
+    const { answers } = req.body;
 
     if (!Array.isArray(answers)) {
-        return res.status(400).send("Answers must be an array");
+      return res.status(400).send("Answers must be an array");
     }
 
     const rows = [];
     for (const answer of answers) {
-        const { fieldId, value} = answer;
+      const { fieldId, value } = answer;
 
-        const field = await db.query("SELECT type FROM demographic_fields WHERE id = $1",
-            [fieldId]);
-        if (field.length === 0) {
-            return res.status(400).send("Invalid field ID");
+      const field = await db.query(
+        "SELECT type FROM demographic_fields WHERE id = $1",
+        [fieldId]
+      );
+      if (field.length === 0) {
+        return res.status(400).send("Invalid field ID");
+      }
+
+      const fieldType = field[0].type;
+
+      if (fieldType === "single_select") {
+        if (!Number.isInteger(value)) {
+          return res.status(400).send("Value must be an integer");
+        }
+        rows.push({
+          patron_id: patronId,
+          field_id: fieldId,
+          option_id: value,
+          value_text: null,
+          field_type: fieldType,
+        });
+      } else if (fieldType === "multi_select") {
+        if (!Array.isArray(value)) {
+          return res.status(400).send("Value must be an array");
+        }
+        for (const v of value) {
+          if (!Number.isInteger(v)) {
+            return res.status(400).send("Value must be an integer");
+          }
+          rows.push({
+            patron_id: patronId,
+            field_id: fieldId,
+            option_id: v,
+            value_text: null,
+            field_type: fieldType,
+          });
+        }
+      } else if (
+        fieldType === "text" ||
+        fieldType === "date" ||
+        fieldType === "boolean"
+      ) {
+        if (fieldType === "text" && typeof value !== "string") {
+          return res.status(400).send("Value must be a string");
         }
 
-        const fieldType = field[0].type
-
-        if (fieldType === "single_select") {
-            if(!Number.isInteger(value)) {
-                return res.status(400).send("Value must be an integer"); 
-            }
-            rows.push({
-                patron_id: patronId,
-                field_id: fieldId,
-                option_id: value,
-                value_text: null,
-                field_type: fieldType
-            });
-
-        } else if (fieldType === "multi_select") {
-            if(!Array.isArray(value)) {
-                return res.status(400).send("Value must be an array");
-            }
-            for (const v of value) {
-                if(!Number.isInteger(v)) {
-                return res.status(400).send("Value must be an integer"); 
-            }
-                rows.push({
-                    patron_id: patronId,
-                    field_id: fieldId,
-                    option_id: v,
-                    value_text: null,
-                    field_type: fieldType
-                })
-            }
-
-        } else if (fieldType === "text" || fieldType === "date" || fieldType === "boolean") {
-            if (fieldType === "text" && typeof value !== "string") {
-                return res.status(400).send("Value must be a string");
-            }
-
-            if (fieldType === "boolean" && typeof value !== "boolean") {
-                return res.status(400).send("Value must be a boolean");
-            }
-
-            if (fieldType === "date" && (
-                typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value) ||
-                isNaN(Date.parse(value)) ||
-                new Date(value).toISOString().slice(0, 10) !== value
-            )) {
-                return res.status(400).send("Value must be a valid date");
-            }
-
-            rows.push({
-                patron_id: patronId,
-                field_id: fieldId,
-                option_id: null,
-                value_text: String(value),
-                field_type: fieldType
-            })
-
-        } else {
-            return res.status(400).send("Invalid field type");
+        if (fieldType === "boolean" && typeof value !== "boolean") {
+          return res.status(400).send("Value must be a boolean");
         }
+
+        if (
+          fieldType === "date" &&
+          (typeof value !== "string" ||
+            !/^\d{4}-\d{2}-\d{2}$/.test(value) ||
+            isNaN(Date.parse(value)) ||
+            new Date(value).toISOString().slice(0, 10) !== value)
+        ) {
+          return res.status(400).send("Value must be a valid date");
+        }
+
+        rows.push({
+          patron_id: patronId,
+          field_id: fieldId,
+          option_id: null,
+          value_text: String(value),
+          field_type: fieldType,
+        });
+      } else {
+        return res.status(400).send("Invalid field type");
+      }
     }
 
     const saved = await db.tx(async (t) => {
+      const patron = await t.query(
+        "SELECT id FROM patrons WHERE id = $1 FOR UPDATE",
+        [patronId]
+      );
 
-        const patron = await t.query(
-            "SELECT id FROM patrons WHERE id = $1 FOR UPDATE",
-            [patronId]
-        );
+      if (patron.length === 0) {
+        return false;
+      }
 
-        if (patron.length === 0) {
-            return false;
-        }
+      await t.query(
+        "DELETE FROM patron_demographic_answers WHERE patron_id = $1",
+        [patronId]
+      );
 
+      for (const row of rows) {
         await t.query(
-            "DELETE FROM patron_demographic_answers WHERE patron_id = $1",
-            [patronId]
+          "INSERT INTO patron_demographic_answers (patron_id, field_id, option_id, value_text, field_type) VALUES ($1, $2, $3, $4, $5)",
+          [
+            row.patron_id,
+            row.field_id,
+            row.option_id,
+            row.value_text,
+            row.field_type,
+          ]
         );
+      }
 
-        for (const row of rows) {
-            await t.query(
-                "INSERT INTO patron_demographic_answers (patron_id, field_id, option_id, value_text, field_type) VALUES ($1, $2, $3, $4, $5)",
-                [row.patron_id, row.field_id, row.option_id, row.value_text, row.field_type]
-            );
-        }
-
-        return true;
+      return true;
     });
 
     if (!saved) {
-        return res.status(404).send("Patron not found");
+      return res.status(404).send("Patron not found");
     }
 
     res.status(200).json({ message: "Answers saved successfully" });
-
   } catch (err) {
     res.status(400).send(err.message);
   }
