@@ -3,11 +3,14 @@ CREATE TABLE IF NOT EXISTS public.alerts (
     check_in_id INTEGER,
     flag_id INTEGER NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    dismissed_at TIMESTAMPTZ,
+    dismissed_by INTEGER,
 
     CONSTRAINT alerts_pk PRIMARY KEY (id),
-    CONSTRAINT alerts_check_in_id_fk FOREIGN KEY (check_in_id) REFERENCES public.check_ins(id),
-    CONSTRAINT alerts_flag_id_fk FOREIGN KEY (flag_id) REFERENCES public.patron_flags(id),
-    CONSTRAINT alerts_check_in_id_flag_id_uq UNIQUE (check_in_id, flag_id)
+    CONSTRAINT alerts_check_in_id_fk FOREIGN KEY (check_in_id) REFERENCES public.check_ins (id),
+    CONSTRAINT alerts_flag_id_fk FOREIGN KEY (flag_id) REFERENCES public.patron_flags (id),
+    CONSTRAINT alerts_check_in_id_flag_id_uq UNIQUE (check_in_id, flag_id),
+    CONSTRAINT alerts_dismissed_by_fk FOREIGN KEY (dismissed_by) REFERENCES public.users (id)
 )
 
 TABLESPACE pg_default;
