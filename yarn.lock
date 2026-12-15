@@ -5596,6 +5596,11 @@ postinstall-postinstall@^2.1.0:
   resolved "https://registry.npmjs.org/postinstall-postinstall/-/postinstall-postinstall-2.1.0.tgz"
   integrity sha512-7hQX6ZlZXIoRiWNrbMQaLzUUfH+sSx39u8EJ9HYuDc1kLo9IXKWjM5RSquZN1ad5GnH8CGFM78fsAAQi3OKEEQ==
 
+prefid@^1.2.0:
+  version "1.2.0"
+  resolved "https://registry.npmjs.org/prefid/-/prefid-1.2.0.tgz"
+  integrity sha512-Jhdh7421WXlihaqQBluVxlsLl4O8Vqb6uoeZZhaCRfj3ot6X/JdLC9VMaU613t838Hiuj8K++yG+DVKdX7J8ww==
+
 prelude-ls@^1.2.1:
   version "1.2.1"
   resolved "https://registry.npmjs.org/prelude-ls/-/prelude-ls-1.2.1.tgz"
