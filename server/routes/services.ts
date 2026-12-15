@@ -2,6 +2,7 @@ import { keysToCamel } from "@/common/utils";
 import { db } from "@/db/db-pgp";
 import { verifyRole } from "@/middleware";
 import { Router } from "express";
+import { isReadonlyKeywordOrPlusOrMinusToken } from "typescript";
 
 export const servicesRouter = Router();
 
@@ -257,6 +258,46 @@ servicesRouter.post("/:id/time-slots", async (req, res) => {
 });
 
 // 8. PUT /services/time-slots/:slotId enable or disable a slot, or change its times
+servicesRouter.put("time-slots/:slotId", async (req, res) => {
+    try {
+        const { slotId } = req.params;
+        const { isEnabled, startTime, endTime } = req.body;
+
+        if (startTime !== undefined || endTime !== undefined) {
+            const checkIns = await db.query(
+                "sELECT id FROM check_ins WHERE time_slot_id = $1 LIMIT 1",
+                [slotId]
+            );
+            if (checkIns.length > 0) {
+                return res
+                    .status(409)
+                    .json({ error: "Can't change the times of a slot that has check-ins" });
+            }
+        }
+        const slots = await db.query(
+            `UPDATE time_slots
+            SET is_enabled = COALESCE($1, is_enabled),
+                start_time = COALESCE($2, start_time)
+                end_time = COALESCE($3, end_time)
+            WHERE id = $4
+            RETURNING *`,
+            [isEnabled, startTime, endTime, slotId]
+        );
+
+        if (slots.length === 0) {
+            return res.status(404).json({ error: "Time slot not found" });
+        }
+
+        res.status(200).json(keysToCamel(slots[0]));
+    } catch (err) {
+        if (err.code === "23P01" || err.code === "23505") {
+            return res
+                .status(409)
+                .json({ error: "Tiem slot overlaps or duplicates an existing slot" });
+        }
+        res.status(400).send(err.message);
+    }
+});
 
 // 9. DELETE /services/time-slots/:slotId delete a slot that has no check-ins
 servicesRouter.delete("/time-slots/:slotId", async (req, res) => {
