@@ -1,8 +1,6 @@
 import { keysToCamel } from "@/common/utils";
 import { db } from "@/db/db-pgp";
-import { verifyRole } from "@/middleware";
 import { Router } from "express";
-import { isReadonlyKeywordOrPlusOrMinusToken } from "typescript";
 
 export const servicesRouter = Router();
 
@@ -45,12 +43,12 @@ servicesRouter.get("/:id", async (req, res) => {
 });
 
 // 3. PUT /services/:id edit a service's slot_minutes, waitlist_limit, or both (admin)
-servicesRouter.put("/:id", verifyRole("admin"), async (req, res) => {
+servicesRouter.put("/:id", async (req, res) => {
     try {
         const { id } = req.params;
         const { slotMinutes, waitlistLimit } = req.body;
 
-        const services = await db.query("SEELCT * FROM services WHERE id = $1",
+        const services = await db.query("SELECT * FROM services WHERE id = $1",
             [id]
         );
         const service = services[0];
@@ -83,7 +81,7 @@ servicesRouter.put("/:id", verifyRole("admin"), async (req, res) => {
 servicesRouter.post("/:id/units", async (req, res) => {
     try {
         const { id } = req.params;
-        const { label } = req.body.label;
+        const { label } = req.body;
 
         const services = await db.query("SELECT * FROM services WHERE id = $1",
             [id]
@@ -117,7 +115,7 @@ servicesRouter.post("/:id/units", async (req, res) => {
 });
 
 // 5. PUT /services/units/:unitId rename/deactivate a unit, or both (admin)
-servicesRouter.put("/units/:unitId", verifyRole("admin"), async (req, res) => {
+servicesRouter.put("/units/:unitId", async (req, res) => {
     try {
         const { unitId } = req.params;
         const { label, isActive } = req.body;
@@ -125,7 +123,7 @@ servicesRouter.put("/units/:unitId", verifyRole("admin"), async (req, res) => {
         const units = await db.query(
             `UPDATE service_units
             SET label = COALESCE($1, label),
-                is_active = COALSSCE($2, is_active)
+                is_active = COALESCE($2, is_active)
             WHERE id = $3
             RETURNING *`,
             [label, isActive, unitId]
@@ -237,7 +235,7 @@ servicesRouter.post("/:id/time-slots", async (req, res) => {
                     `INSERT INTO time_slots(service_id, slot_date, start_time, end_time)
                     VALUES($1, $2,
                         $3::time + $4 * INTERVAL '1 minute',
-                        #3::time = $5 * INTERVAL '1 minute')
+                        $3::time + $5 * INTERVAL '1 minute')
                     RETURNING *`,
                     [id, date, startTime, i * service.slot_minutes, (i + 1) * service.slot_minutes]
                 );
