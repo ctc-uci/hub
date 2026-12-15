@@ -53,7 +53,6 @@ alertsRouter.get("/patron/:patronId", async (req, res) => {
 alertsRouter.put("/:id/dismiss", async (req, res) => {
   try {
 
-    console.log("body:", req.body);
     const { id } = req.params;
     const { userId } = req.body;
 
