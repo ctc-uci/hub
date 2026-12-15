@@ -105,7 +105,7 @@ servicesRouter.post("/:id/units", async (req, res) => {
 
         res.status(200).json(keysToCamel(units[0]));
     } catch (err) {
-        if (err.code === "23503") {
+        if (err.code === "23505") {
             return res
                 .status(409)
                 .json({ error: "This service already has a unit with that label" });
