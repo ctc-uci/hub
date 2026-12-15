@@ -42,8 +42,5 @@
   "packageManager": "yarn@1.22.22",
   "engines": {
     "node": ">=22"
-  },
-  "dependencies": {
-    "prefid": "^1.2.0"
   }
 }

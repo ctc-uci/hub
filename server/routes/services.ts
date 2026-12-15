@@ -105,7 +105,7 @@ servicesRouter.post("/:id/units", async (req, res) => {
 
         res.status(200).json(keysToCamel(units[0]));
     } catch (err) {
-        if (err.code === "23505") {
+        if (err.code === "23503") {
             return res
                 .status(409)
                 .json({ error: "This service already has a unit with that label" });
@@ -256,7 +256,7 @@ servicesRouter.post("/:id/time-slots", async (req, res) => {
 });
 
 // 8. PUT /services/time-slots/:slotId enable or disable a slot, or change its times
-servicesRouter.put("time-slots/:slotId", async (req, res) => {
+servicesRouter.put("/time-slots/:slotId", async (req, res) => {
     try {
         const { slotId } = req.params;
         const { isEnabled, startTime, endTime } = req.body;
@@ -275,7 +275,7 @@ servicesRouter.put("time-slots/:slotId", async (req, res) => {
         const slots = await db.query(
             `UPDATE time_slots
             SET is_enabled = COALESCE($1, is_enabled),
-                start_time = COALESCE($2, start_time)
+                start_time = COALESCE($2, start_time),
                 end_time = COALESCE($3, end_time)
             WHERE id = $4
             RETURNING *`,
@@ -291,7 +291,7 @@ servicesRouter.put("time-slots/:slotId", async (req, res) => {
         if (err.code === "23P01" || err.code === "23505") {
             return res
                 .status(409)
-                .json({ error: "Tiem slot overlaps or duplicates an existing slot" });
+                .json({ error: "Time slot overlaps or duplicates an existing slot" });
         }
         res.status(400).send(err.message);
     }
@@ -308,12 +308,12 @@ servicesRouter.delete("/time-slots/:slotId", async (req, res) => {
         )
 
         if (slots.length === 0) {
-            res.status(404).json({ error: "Time slot not found" })
+            return res.status(404).json({ error: "Time slot not found" });
         }
 
         res.status(200).json(keysToCamel(slots[0]));
     } catch (err) {
-        if (err.code === "23505") {
+        if (err.code === "23503") {
             return res
                 .status(409)
                 .json({ error: "Can't delete a time slot that has check-ins" });
