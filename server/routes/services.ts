@@ -182,6 +182,80 @@ servicesRouter.get("/:id/time-slots", async (req, res) => {
 });
 
 // 7. POST /services/:id/time-slots create time slots for a day, either one slot or a full day generated from startTime, endTime and the service's slot_minutes
+servicesRouter.post("/:id/time-slots", async (req, res) => {
+    try {
+        const { id } = req.params;
+        const { date, startTime, endTime, fullDay } = req.body;
+
+        const services = await db.query("SELECT * FROM services WHERE id = $1",
+            [id]
+        )
+
+        const service = services[0];
+        if (!service) {
+            return res.status(404).json({ error: "Service not found" });
+        }
+
+        if (service.check_in_mode !== "slotted") {
+            return res
+                .status(400)
+                .json({ error: "Only slotted services have time slots" });
+        }
+
+        // Insert exactly as sent for one slot
+        if (!fullDay) {
+            const slots = await db.query(
+                `INSERT INTO time_slots (service_id, slot_date, start_time, end_time)
+                VALUES ($1, $2, $3, $4)
+                RETURNING *`,
+                [id, date, startTime, endTime]
+            );
+            return res.status(201).json(keysToCamel(slots[0]));
+        }
+
+        // Calculate num whole slots in a full date
+        const toMinutes = (time: string) => {
+            const [hours, minutes] = time.split(":");
+            return Number(hours) * 60 + Number(minutes);
+        };
+
+        const totalMinutes = toMinutes(endTime) - toMinutes(startTime);
+        const slotCount = Math.floor(totalMinutes / service.slot_minutes); // drop leftover time
+
+        if (!slotCount || slotCount < 1) {
+            return res
+                .status(400)
+                .json({ error: "The time range is shorter than one full slot" });
+        }
+
+        // db.tx ensures that if any insert fails, no slot is saved
+        const slots = await db.tx(async (t) => {
+            const created = [];
+            for (let i = 0; i < slotCount; i++) {
+                const rows = await t.query(
+                    `INSERT INTO time_slots(service_id, slot_date, start_time, end_time)
+                    VALUES($1, $2,
+                        $3::time + $4 * INTERVAL '1 minute',
+                        #3::time = $5 * INTERVAL '1 minute')
+                    RETURNING *`,
+                    [id, date, startTime, i * service.slot_minutes, (i + 1) * service.slot_minutes]
+                );
+                created.push(rows[0]);
+            }
+            return created;
+        });
+
+        res.status(201).json(keysToCamel(slots));
+    } catch (err) {
+        if (err.code === "23P01" || err.code === "23505") {
+            return res
+                .status(409)
+                .json({ error: "Time slot overlaps or duplicates existing slot" });
+        }
+        res.status(400).send(err.message);
+    }
+});
+
 // 8. PUT /services/time-slots/:slotId enable or disable a slot, or change its times
 
 // 9. DELETE /services/time-slots/:slotId delete a slot that has no check-ins
