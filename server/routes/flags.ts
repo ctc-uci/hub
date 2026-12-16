@@ -11,6 +11,11 @@ flagsRouter.use(express.json());
 flagsRouter.get("/", async (req, res) => {
   try {
     const { patronId, type, active } = req.query;
+
+    if (type != "ban" && type != "bolo") {
+      return res.status(400).send("Type is not ban or bolo");
+    }
+
     const data = await db.query(
       `
       SELECT * FROM patron_flags
@@ -33,6 +38,10 @@ flagsRouter.get("/", async (req, res) => {
 flagsRouter.get("/:id", async (req, res) => {
   try {
     const { id } = req.params;
+
+    if (!Number.isFinite(id)) {
+      return res.status(400).send("id is not a number");
+    }
 
     const data = await db.query(
       `
@@ -62,10 +71,25 @@ flagsRouter.post("/", verifyRole("staff"), async (req, res) => {
       startDate,
       endDate,
       createdBy,
-      createdAt,
       liftedBy,
       liftedAt,
     } = req.body;
+
+    const required = [
+      "patronId",
+      "type",
+      "reason",
+      "startDate",
+      "createdBy",
+      "createdAt",
+    ];
+    const missing = required.filter((field) => req.body[field] === undefined);
+
+    if (missing.length > 0) {
+      return res
+        .status(400)
+        .send(`Missing required fields: ${missing.join(", ")}`);
+    }
 
     const data = await db.query(
       `
@@ -81,7 +105,6 @@ flagsRouter.post("/", verifyRole("staff"), async (req, res) => {
         startDate,
         endDate ?? null,
         createdBy,
-        createdAt,
         liftedBy ?? null,
         liftedAt ?? null,
       ]
@@ -93,26 +116,27 @@ flagsRouter.post("/", verifyRole("staff"), async (req, res) => {
 });
 
 // PUT /flags/:id update a flag's reason, start_date, or end_date
-flagsRouter.put("/:id", verifyRole("staff"), async (req, res) => {
+flagsRouter.put("/:id", async (req, res) => {
   try {
     const { id } = req.params;
     const { reason, startDate, endDate } = req.body;
+    const endDateProvided = "endDate" in req.body;
 
     const data = await db.query(
       `UPDATE patron_flags
        SET reason = COALESCE($2, reason),
            start_date = COALESCE($3, start_date),
-           end_date = COALESCE($4, end_date)
+           end_date = CASE WHEN $5 THEN $4::date ELSE end_date END
        WHERE id = $1
        RETURNING *`,
-      [id, reason, startDate, endDate]
+      [id, reason ?? null, startDate ?? null, endDate ?? null, endDateProvided]
     );
 
     if (data.length === 0) {
       return res.status(404).send("Flag not found");
     }
 
-    res.status(200).json(keysToCamel(data));
+    res.status(200).json(keysToCamel(data[0]));
   } catch (err) {
     res.status(500).send(err.message);
   }
@@ -123,6 +147,14 @@ flagsRouter.put("/:id/lift", verifyRole("staff"), async (req, res) => {
   try {
     const { id } = req.params;
     const { liftedBy, liftedAt } = req.body;
+
+    if (!Number.isFinite(id)) {
+      return res.status(400).send("id is not a number");
+    }
+
+    if (!liftedBy || !liftedAt) {
+      return res.status(404).send("liftedBy or liftedAt is missing");
+    }
 
     const data = await db.query(
       `UPDATE patron_flags
