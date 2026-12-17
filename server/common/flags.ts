@@ -30,6 +30,7 @@ const createAlerts = async (checkInId: number, flags) => {
         INSERT INTO alerts
         (check_in_id, flag_id, created_at)
         VALUES ($1, $2, now())
+        ON CONFLICT (check_in_id, flag_id) DO NOTHING
       `,
       [checkInId, flag.id]
     );

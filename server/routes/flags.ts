@@ -12,7 +12,7 @@ flagsRouter.get("/", async (req, res) => {
   try {
     const { patronId, type, active } = req.query;
 
-    if (type != "ban" && type != "bolo") {
+    if (type != null && type != "ban" && type != "bolo") {
       return res.status(400).send("Type is not ban or bolo");
     }
 
@@ -25,7 +25,7 @@ flagsRouter.get("/", async (req, res) => {
           lifted_at IS NULL
           AND start_date <= CURRENT_DATE
           AND (end_date IS NULL OR end_date >= CURRENT_DATE)
-        )`,
+      ))`,
       [patronId ?? null, type ?? null, active ?? null]
     );
     res.status(200).json(keysToCamel(data));
@@ -39,7 +39,7 @@ flagsRouter.get("/:id", async (req, res) => {
   try {
     const { id } = req.params;
 
-    if (!Number.isFinite(id)) {
+    if (!Number.isFinite(Number(id))) {
       return res.status(400).send("id is not a number");
     }
 
@@ -148,7 +148,7 @@ flagsRouter.put("/:id/lift", verifyRole("staff"), async (req, res) => {
     const { id } = req.params;
     const { liftedBy, liftedAt } = req.body;
 
-    if (!Number.isFinite(id)) {
+    if (!Number.isFinite(Number(id))) {
       return res.status(400).send("id is not a number");
     }
 

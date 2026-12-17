@@ -18,7 +18,7 @@ alertsRouter.get("/", async (req, res) => {
         JOIN patron_flags on alerts.flag_id = patron_flags.id 
         JOIN patrons ON patron_flags.patron_id = patrons.id
         WHERE ($1 IS NULL OR alerts.created_at > $1)
-                AND ($2 IS NULL OR alerts.created_at = $2)
+                AND ($2::DATE IS NULL OR alerts.created_at::DATE = $2::DATE)
         ORDER BY alerts.created_at DESC
       `,
       [since ?? null, date ?? null]
@@ -26,7 +26,7 @@ alertsRouter.get("/", async (req, res) => {
 
     res.status(200).json(keysToCamel(data));
   } catch (err) {
-    res.status(400).send(err.message);
+    res.status(500).send(err.message);
   }
 });
 
@@ -55,7 +55,7 @@ alertsRouter.put("/:id/dismiss", async (req, res) => {
     const { id } = req.params;
     const { userId } = req.body;
 
-    if (!Number.isFinite(id)) {
+    if (!Number.isFinite(Number(id))) {
       return res.status(400).send("id is not a number");
     }
 
