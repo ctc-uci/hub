@@ -20,7 +20,7 @@
     "@chakra-ui/react": "^3.38.0",
     "@emotion/react": "^11.14.0",
     "@hookform/resolvers": "^3.9.0",
-    "axios": "^1.7.4",
+    "axios": "^1.22.0",
     "firebase": "10.12.5",
     "patch-package": "^8.0.0",
     "postinstall-postinstall": "^2.1.0",
